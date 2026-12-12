@@ -25,9 +25,12 @@ Independent entry — not affiliated with or endorsed by Gno.land.
   realm needs to change for it to go live.
 - Because of that, the live escrow flow (demo listing → verify → buy →
   confirm → payout) is **not proven on Onyx yet**. It is proven
-  locally: **42/42 tests green** on the current code, 36/36 on the deployed v2 (`gno test`, plus clean `gno fmt` /
-  `gno lint`), and Render was checked over HTTP via `gnodev` (home +
-  guide, 200). We will update this section with the live transaction
+  locally: **43/43 tests green** on the next-version candidate in
+  `r/market/` (see below), 42/42 on the deployed v3 code, 36/36 on
+  the deployed v2 (`gno test`, plus clean `gno fmt` / `gno lint`),
+  and Render was checked over HTTP via `gnodev` (home, guide, stats,
+  and the candidate `user/<address>` view, all 200). We will update
+  this section with the live transaction
   hashes once the package is enabled — we are not claiming a live
   escrow run we have not done.
 - **v3 deployed (13 Dec 2026):** audit round 2 added a 14-day escrow
@@ -40,6 +43,20 @@ Independent entry — not affiliated with or endorsed by Gno.land.
   same approver queue. **v2 remains the official submission path
   until v3 is enabled**; the no-timeout limitation below still
   applies to v2.
+- **Next-version candidate (not deployed):** `r/market/` now carries
+  fully English Render strings (home/listing/tx/stats/guide, status
+  and verification labels, Render error pages; the verified mark
+  reads "Verified — an admin checked this realm path is live and the
+  promised functions exist.") plus a read-only `user/<address>` view
+  of open escrows grouped Active / Disputed / Timed out. No escrow
+  logic, fee, or numbers changed. **43/43 tests green** locally, and
+  Render was verified over HTTP via `gnodev`. This candidate is
+  **not** the official path: it needs a redeploy and the maintainer's
+  approval before it replaces anything — v2 remains the official
+  submission path and v3 stays in the approver queue, both `inert`.
+  One honest leftover: transaction panic messages are still in
+  Indonesian in this candidate; translating them is a separate
+  string-only change.
 - **v2 hardening (deployed 12 Dec 2026):** an audit pass after the v1
   deploy found that v1's `ClaimAdmin` (first caller wins) could be
   front-run the moment the package goes live. v2 hardcodes the admin
@@ -71,6 +88,32 @@ Buyer --Buy(exact price)--> [ Escrow in realm ] --ConfirmReceipt--> Seller (pric
                                   +--WithdrawFees--> Admin (collected 2% fees only)
 ```
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Seller -->|CreateListing| Realm["RealmBazaar realm<br/>listings, escrow, disputes, reviews"]
+    Buyer -->|Buy: exact price in ugnot| Realm
+    Realm -->|ConfirmReceipt / escrow timeout: price - 2%| Seller
+    Realm -->|dispute refund: full price| Buyer
+    Admin -->|VerifyListing, ResolveDispute, WithdrawFees| Realm
+    Admin -.->|checks off-chain: path is live,<br/>promised functions exist| Listed["Listed realm<br/>gno.land/r/..."]
+    Seller -.->|lists| Listed
+```
+
+Three actors, one realm. Sellers and buyers need no role or account
+beyond their Gno address; the realm itself holds the escrowed funds
+and enforces every release rule in code. The admin exists because of
+one hard limit: **a Gno realm cannot HTTP-fetch**, so the realm
+cannot go and check whether a listed realm path is live or whether
+its promised functions exist. Verification is therefore an admin's
+signature, not a bot — an admin checks the path off-chain, then
+records the mark and a note on-chain with `VerifyListing`. The same
+admin settles disputes and withdraws collected fees, and nothing
+else: even a compromised admin cannot redirect escrowed funds to
+itself (see "The admin" below, and the multisig/DAO roadmap under
+"What's next" for removing the single-admin point).
+
 ## How it works
 
 Anyone can list and anyone can buy — there are no seller/buyer roles.
@@ -79,7 +122,7 @@ Your Gno address is your identity.
 1. **List** — seller calls
    `CreateListing(realmPath, title, description, category, priceUgnot)`.
    Price must be > 0 and the path must start with `gno.land/r/`.
-2. **Verify** — the admin checks the realm path is live on Onyx and the
+2. **Verify** — the admin checks the realm path is live and the
    promised functions exist, then marks the listing with
    `VerifyListing(id, note)`. See the honesty note below.
 3. **Buy** — buyer calls `Buy(listingID)` sending exactly the price in
@@ -135,7 +178,7 @@ funds — `WithdrawFees` only reaches the fee balance.
 
 `VerifyListing` is an admin's signature, not an automated check. A Gno
 realm cannot HTTP-fetch, so the realm itself cannot go look at another
-realm's live page. The admin checks manually — path live on Onyx,
+realm's live page. The admin checks manually — path live,
 promised functions present — then records the mark and a note on-chain.
 Unverified listings can still be bought, but Render shows a clear
 warning telling the buyer to open the realm path and read the code
@@ -176,6 +219,7 @@ The realm renders its own UI as Markdown — no separate frontend:
 | `page/<n>` | Home page n (v3; v2 renders all listings on one page) |
 | `listing/<id>` | Detail: path, price, fee split, verification note, buy instructions, transaction history |
 | `tx/<id>` | Transaction: status, escrow amount, dispute + reviews |
+| `user/<address>` | Open escrows for one address (as buyer or seller), grouped Active / Disputed / Timed out — next-version candidate only, not in deployed v2/v3 |
 | `stats` | Listings, sold count, released volume, escrow held, fees, admin |
 | `guide` | How to sell/buy, the 2% fee, and the verification warning |
 
@@ -211,10 +255,17 @@ gnokey maketx call \
 
 ```sh
 export GNOROOT="$HOME/.gno/gno" PATH="$HOME/.gno/bin:$PATH"
-gno fmt ./... && gno lint ./... && gno test ./...
+cd r/market
+gno fmt -w . && gno lint . && gno test -v .
 ```
 
-42 tests in `r/market/market_test.gno` cover: listing validation
+Latest local run (13 Dec 2026, gno v1.8.0): **43 passed, 0 failed**
+(`ok . 15.68s`), `gno fmt` and `gno lint` clean. That is the
+next-version candidate; the deployed v3 package is the same suite
+minus the candidate's user-escrow-view test (42/42), and deployed v2
+is 36/36.
+
+43 tests in `r/market/market_test.gno` cover: listing validation
 (price, empty fields, bad path), admin claim-once, verify-only-admin,
 search + category filter, fee math, buy with exact send and rejection
 of under/over/wrong-denom/no send, double-buy and cancelled-listing
@@ -231,7 +282,11 @@ getter copy isolation, and seller reputation. Audit round 2 added:
 timeout set at buy, early-claim rejection (including 1 second before
 the deadline), claim exactly at the deadline by a third party paying
 the seller (not the caller), dispute freezing the timeout, and
-pagination bounds for listings/search/category/Render.
+pagination bounds for listings/search/category/Render. The
+next-version candidate adds: English Render strings asserted exactly
+(including the production verification sentence), and the
+`user/<address>` escrow view across Active, Timed out (exactly at
+the deadline), Disputed, empty, and invalid-address cases.
 
 Two v1.8.0 testing notes that cost us time, left here for the next
 person: `testing.SetRealm` must be called directly in the test body
@@ -242,18 +297,68 @@ realm as the last parameter. Details are in the header comment of
 
 ## Run it locally
 
-```sh
-export GNOROOT="$HOME/.gno/gno" PATH="$HOME/.gno/bin:$PATH"
-gnodev local -web-listener 127.0.0.1:8899
-# open http://127.0.0.1:8899/r/realmbazaar/market
-```
+Step by step (verified 13 Dec 2026 with gno v1.8.0):
+
+1. Install the Gno toolchain (`gno`, `gnodev`, `gnokey`, `gnoweb`)
+   and point the environment at it. In this project's environment
+   that is:
+
+   ```sh
+   export GNOROOT="$HOME/.gno/gno" PATH="$HOME/.gno/bin:$PATH"
+   gno version   # v1.8.0
+   ```
+
+   Adjust the paths if your toolchain lives elsewhere.
+2. Clone this repo and enter the realm package (the directory with
+   `gnomod.toml`; its module path is `gno.land/r/realmbazaar/market`):
+
+   ```sh
+   cd gnome-marketplace/r/market
+   ```
+3. Run the test suite first — expect **43 passed, 0 failed**:
+
+   ```sh
+   gno fmt -w . && gno lint . && gno test -v .
+   ```
+4. Start the local node with the web interface (`gnoweb` is served
+   by `gnodev` itself; no separate process needed):
+
+   ```sh
+   gnodev local -web-listener 127.0.0.1:8898
+   ```
+
+   Leave it running. If port 8898 or the default node RPC port
+   26657 is taken, pick others, e.g.
+   `-web-listener 127.0.0.1:8899 -node-rpc-listener 127.0.0.1:26658`.
+   First start takes a few seconds while packages load.
+5. Open the realm in a browser (Render routes follow the colon):
+
+   - Home: http://127.0.0.1:8898/r/realmbazaar/market
+   - Guide: http://127.0.0.1:8898/r/realmbazaar/market:guide
+   - Stats: http://127.0.0.1:8898/r/realmbazaar/market:stats
+   - Your escrows: http://127.0.0.1:8898/r/realmbazaar/market:user/<your-g1-address>
+   - A listing: http://127.0.0.1:8898/r/realmbazaar/market:listing/1
+     (a clean "Listing not found" until someone creates listing 1)
+
+   All of these returned HTTP 200 with the English candidate strings
+   in our check.
+6. To exercise calls locally, use the `gnokey maketx call` shape
+   under "Calling it" with `-pkgpath "gno.land/r/realmbazaar/market"`,
+   `-chainid "dev"`, and `-remote "http://127.0.0.1:26657"` against
+   a `gnodev` premine/default account. Note the admin is hardcoded
+   to the deployer address, so `VerifyListing` / `ResolveDispute` /
+   `WithdrawFees` only succeed from that address; listing, buying,
+   confirming, and disputing work from any local account.
+7. Stop with Ctrl-C. Local state is a throwaway dev chain — nothing
+   here touches Onyx or mainnet.
 
 ## Layout
 
-- `r/market/market.gno` — the realm, v3: v2 hardening + escrow timeout + pagination (stdlib only)
-- `r/market/market_test.gno` — 42 tests
+- `r/market/market.gno` — the realm: v3 logic (v2 hardening + escrow timeout + pagination) plus the next-version candidate (English Render, `user/<address>` escrow view); stdlib only
+- `r/market/market_test.gno` — 43 tests
 - `deploy/` — the exact v1 package that was broadcast + deploy log
 - `deploy-v2/` — the exact v2 package that was broadcast + redeploy notes
+- `deploy-v3/` — the exact v3 package that was broadcast + redeploy notes
 - `SECURITY.md` — audit findings, fixes, and known limitations
 
 Stdlib-only is deliberate for now: this build environment could not
@@ -268,11 +373,25 @@ imports nothing beyond the standard library. It also avoids `fmt`
    verification, and a full live escrow run on the v2 path; hashes
    land in this README.
 2. Demo video (script already written, screen-only + narration).
-3. ~~Deploy the v3 candidate~~ Done 13 Dec (`realmbazaar3/market`, TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`); switch the official path to v3 once it is enabled
-   once the approver queue is healthy, then switch the official path.
-4. After the hackathon, if it gets used: a multisig/DAO admin, and categories
-   beyond the current free-form tag (normalized to lowercase;
-   suggested: `defi`, `social`, `tooling`, `governance`, `game`).
+3. ~~Deploy the v3 candidate~~ Done 13 Dec (`realmbazaar3/market`, TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`); switch the official path to v3 once the approver queue is healthy and it is enabled. The English-Render candidate in `r/market/` likewise needs a redeploy and the maintainer's approval before it can become an official path; until then v2 is official and v3 remains `inert`.
+4. **Multisig/DAO dispute admin** — the mitigation for today's
+   single hardcoded admin, in two steps. First, point the admin at
+   an m-of-n multisig realm: the same three functions
+   (`VerifyListing`, `ResolveDispute`, `WithdrawFees`) then need
+   several independent signers, so one compromised key can neither
+   mark a fake listing verified nor mis-settle a dispute alone.
+   Second, if volume justifies it, a DAO-elected dispute panel with
+   a public verification queue. The escrow rules do not change in
+   either step: funds still leave only to that transaction's buyer
+   (refund) or seller (release), never to the admin.
+5. An on-chain **Request Verification** queue (sellers request a
+   check, the admin/panel works the queue publicly instead of
+   off-chain messages). Deliberately not in the current candidate:
+   new state plus spam controls deserve their own audit round.
+6. Categories beyond the current free-form tag (normalized to
+   lowercase; suggested: `defi`, `social`, `tooling`, `governance`,
+   `game`), and counters/indexes for the aggregates that still
+   iterate (see Known limitations).
 
 ## Known limitations
 

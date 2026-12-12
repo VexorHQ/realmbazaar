@@ -739,7 +739,7 @@ func TestWithdrawFees(cur realm, t *testing.T) {
 
 func TestRender(cur realm, t *testing.T) {
 	resetState()
-	if out := Render(""); !strings.Contains(out, "Belum ada listing") {
+	if out := Render(""); !strings.Contains(out, "No listings yet") {
 		t.Fatalf("Render home kosong harusnya bilang belum ada listing, dapatnya:\n%s", out)
 	}
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
@@ -748,41 +748,44 @@ func TestRender(cur realm, t *testing.T) {
 	if !strings.Contains(home, "Escrow Sederhana") || !strings.Contains(home, "10000") {
 		t.Fatalf("Render home tidak memuat judul/harga:\n%s", home)
 	}
-	if !strings.Contains(home, "Belum terverifikasi") {
+	if !strings.Contains(home, "Not verified") {
 		t.Fatalf("Render home harusnya tandai belum terverifikasi:\n%s", home)
 	}
 	detail := Render("listing/1")
 	if !strings.Contains(detail, "gno.land/r/demo/escrow") || !strings.Contains(detail, "200") || !strings.Contains(detail, "9800") {
 		t.Fatalf("Render detail harusnya memuat path + fee 200 + terima 9800:\n%s", detail)
 	}
-	if !strings.Contains(detail, "Belum terverifikasi") {
+	if !strings.Contains(detail, "Not verified") {
 		t.Fatalf("Render detail harusnya ingatkan belum terverifikasi:\n%s", detail)
 	}
 	testing.SetRealm(testing.NewUserRealm(adminAddr))
 	ClaimAdmin(cross(cur))
 	VerifyListing(cross(cur), id, "path live, fungsi ada")
-	if out := Render(""); !strings.Contains(out, "Terverifikasi") {
-		t.Fatalf("Render home habis verifikasi harusnya bilang Terverifikasi:\n%s", out)
+	if out := Render(""); !strings.Contains(out, "Verified") {
+		t.Fatalf("Render home habis verifikasi harusnya bilang Verified:\n%s", out)
 	}
-	if out := Render("stats"); !strings.Contains(out, "Total listing: 1") || !strings.Contains(out, "Fee terkumpul: 0") {
+	if out := Render("listing/1"); !strings.Contains(out, "Verified — an admin checked this realm path is live and the promised functions exist.") {
+		t.Fatalf("Render detail habis verifikasi harusnya memuat teks verifikasi produksi persis:\n%s", out)
+	}
+	if out := Render("stats"); !strings.Contains(out, "Total listings: 1") || !strings.Contains(out, "Fees collected: 0") {
 		t.Fatalf("Render stats salah:\n%s", out)
 	}
-	if out := Render("guide"); !strings.Contains(out, "2%") || !strings.Contains(out, "escrow") {
+	if out := Render("guide"); !strings.Contains(out, "2%") || !strings.Contains(out, "escrow") || !strings.Contains(out, "For sellers") || !strings.Contains(out, "For buyers") {
 		t.Fatalf("Render guide harusnya sebut fee 2%% + escrow:\n%s", out)
 	}
-	if out := Render("listing/99"); !strings.Contains(out, "tidak ditemukan") {
+	if out := Render("listing/99"); !strings.Contains(out, "not found") {
 		t.Fatalf("Render listing tidak ada harusnya bilang tidak ditemukan:\n%s", out)
 	}
-	if out := Render("tx/99"); !strings.Contains(out, "tidak ditemukan") {
+	if out := Render("tx/99"); !strings.Contains(out, "not found") {
 		t.Fatalf("Render tx tidak ada harusnya bilang tidak ditemukan:\n%s", out)
 	}
 	fundRealm(1000000)
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
 	buyListing(id, 10000, cur)
-	if out := Render("tx/1"); !strings.Contains(out, "Ditahan (escrow)") {
+	if out := Render("tx/1"); !strings.Contains(out, "Held in escrow") {
 		t.Fatalf("Render tx escrow harusnya bilang Ditahan:\n%s", out)
 	}
-	if out := Render("rute-ngawur"); !strings.Contains(out, "Rute tidak dikenal") {
+	if out := Render("rute-ngawur"); !strings.Contains(out, "Unknown route") {
 		t.Fatalf("Render rute ngawur harusnya bilang tidak dikenal:\n%s", out)
 	}
 }
@@ -972,7 +975,7 @@ func TestReputasiPenjualDanKategoriNormal(cur realm, t *testing.T) {
 	if released != 1 || refunded != 0 || ratingCount != 1 || ratingSum != 5 {
 		t.Fatalf("reputasi = released %d refunded %d rating %d/%d, maunya 1/0/1/5", released, refunded, ratingCount, ratingSum)
 	}
-	if out := Render("listing/1"); !strings.Contains(out, "Reputasi penjual") {
+	if out := Render("listing/1"); !strings.Contains(out, "Seller reputation") {
 		t.Fatalf("Render detail harusnya tampilkan reputasi penjual:\n%s", out)
 	}
 }
@@ -1142,21 +1145,56 @@ func TestRenderPagination(cur realm, t *testing.T) {
 	if !strings.Contains(home, "JudulUnik1") || strings.Contains(home, "JudulUnik21") {
 		t.Fatalf("Render halaman 1 harusnya memuat listing 1, bukan 21")
 	}
-	if !strings.Contains(home, "Halaman 1 dari 2") || !strings.Contains(home, "page/2") {
+	if !strings.Contains(home, "Page 1 of 2") || !strings.Contains(home, "page/2") {
 		t.Fatalf("Render halaman 1 harusnya ada navigasi ke page/2:\n%s", home)
 	}
 	page2 := Render("page/2")
 	if !strings.Contains(page2, "JudulUnik21") || !strings.Contains(page2, "JudulUnik25") {
 		t.Fatalf("Render page/2 harusnya memuat listing 21-25")
 	}
-	if out := Render("page/99"); !strings.Contains(out, "tidak ada") {
+	if out := Render("page/99"); !strings.Contains(out, "does not exist") {
 		t.Fatalf("Render page/99 harusnya bilang tidak ada:\n%s", out)
 	}
-	if out := Render("page/0"); !strings.Contains(out, "tidak valid") {
+	if out := Render("page/0"); !strings.Contains(out, "Invalid page number") {
 		t.Fatalf("Render page/0 harusnya bilang tidak valid:\n%s", out)
 	}
-	if out := Render("page/abc"); !strings.Contains(out, "tidak valid") {
+	if out := Render("page/abc"); !strings.Contains(out, "Invalid page number") {
 		t.Fatalf("Render page/abc harusnya bilang tidak valid:\n%s", out)
+	}
+}
+
+// TestRenderUserEscrows — view escrow per user (Active/Disputed/Timed
+// out), read-only. Tenggat digeser manual seperti test tenggat lain.
+func TestRenderUserEscrows(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 10000, cur)
+	buyerView := Render("user/" + string(buyerAddr))
+	if !strings.Contains(buyerView, "Open escrows: 1") || !strings.Contains(buyerView, "Active: 1") || !strings.Contains(buyerView, "Buyer") || !strings.Contains(buyerView, "Active — held in escrow") {
+		t.Fatalf("view buyer harusnya 1 escrow Active:\n%s", buyerView)
+	}
+	sellerView := Render("user/" + string(sellerAddr))
+	if !strings.Contains(sellerView, "Seller") || !strings.Contains(sellerView, "Active: 1") {
+		t.Fatalf("view seller harusnya memuat peran Seller + Active:\n%s", sellerView)
+	}
+	if out := Render("user/" + string(otherAddr)); !strings.Contains(out, "No open escrows") {
+		t.Fatalf("view pihak ketiga harusnya kosong:\n%s", out)
+	}
+	if out := Render("user/bukan-alamat"); !strings.Contains(out, "Invalid address") {
+		t.Fatalf("view alamat ngawur harusnya ditolak:\n%s", out)
+	}
+	// Tepat di tenggat: Timed out, belum cair.
+	transactions[txID].DeadlineUnix = time.Now().Unix()
+	if out := Render("user/" + string(buyerAddr)); !strings.Contains(out, "Timed out: 1") || !strings.Contains(out, "Timed out — releasable to the seller") {
+		t.Fatalf("view sesudah tenggat harusnya Timed out:\n%s", out)
+	}
+	// Dispute membekukan: status jadi Disputed, bukan Timed out.
+	OpenDispute(cross(cur), txID, "Realm tidak sesuai deskripsi.")
+	if out := Render("user/" + string(buyerAddr)); !strings.Contains(out, "Disputed: 1") || !strings.Contains(out, "Disputed — funds held") {
+		t.Fatalf("view sesudah dispute harusnya Disputed:\n%s", out)
 	}
 }
 

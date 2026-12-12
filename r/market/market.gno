@@ -899,11 +899,11 @@ func escText(s string) string {
 func listingStatusLabel(s string) string {
 	switch s {
 	case listingActive:
-		return "Aktif"
+		return "Active"
 	case listingSold:
-		return "Terjual"
+		return "Sold"
 	case listingCancelled:
-		return "Dibatalkan"
+		return "Cancelled"
 	}
 	return s
 }
@@ -912,13 +912,13 @@ func listingStatusLabel(s string) string {
 func txStatusLabel(s string) string {
 	switch s {
 	case txEscrow:
-		return "Ditahan (escrow)"
+		return "Held in escrow"
 	case txReleased:
-		return "Cair ke penjual"
+		return "Released to seller"
 	case txRefunded:
-		return "Refund ke pembeli"
+		return "Refunded to buyer"
 	case txDisputed:
-		return "Dispute — dana ditahan"
+		return "Disputed — funds held"
 	}
 	return s
 }
@@ -926,14 +926,14 @@ func txStatusLabel(s string) string {
 // verifyLabel — label verifikasi buat tabel.
 func verifyLabel(l *Listing) string {
 	if l.Verified {
-		return "Terverifikasi"
+		return "Verified"
 	}
-	return "Belum terverifikasi"
+	return "Not verified"
 }
 
 // Render — halaman realm di gnoweb. Rute:
 // "" = beranda halaman 1, "page/<n>", "listing/<id>", "tx/<id>",
-// "stats", "guide".
+// "user/<address>", "stats", "guide".
 func Render(path string) string {
 	switch {
 	case path == "":
@@ -941,7 +941,7 @@ func Render(path string) string {
 	case strings.HasPrefix(path, "page/"):
 		n, err := strconv.Atoi(path[len("page/"):])
 		if err != nil || n < 1 {
-			return "# Halaman tidak ditemukan\n\nNomor halaman tidak valid.\n"
+			return "# Page not found\n\nInvalid page number.\n"
 		}
 		return renderHome(n)
 	case path == "stats":
@@ -951,17 +951,19 @@ func Render(path string) string {
 	case strings.HasPrefix(path, "listing/"):
 		id, err := strconv.Atoi(path[len("listing/"):])
 		if err != nil {
-			return "# Listing tidak ditemukan\n\nID listing tidak valid.\n"
+			return "# Listing not found\n\nInvalid listing ID.\n"
 		}
 		return renderListing(id)
 	case strings.HasPrefix(path, "tx/"):
 		id, err := strconv.Atoi(path[len("tx/"):])
 		if err != nil {
-			return "# Transaksi tidak ditemukan\n\nID transaksi tidak valid.\n"
+			return "# Transaction not found\n\nInvalid transaction ID.\n"
 		}
 		return renderTx(id)
+	case strings.HasPrefix(path, "user/"):
+		return renderUser(path[len("user/"):])
 	default:
-		return "# RealmBazaar\n\nRute tidak dikenal: " + escCell(path) + "\n\nRute yang ada: halaman utama (kosong), `page/<n>`, `listing/<id>`, `tx/<id>`, `stats`, `guide`.\n"
+		return "# RealmBazaar\n\nUnknown route: " + escCell(path) + "\n\nAvailable routes: home (empty), `page/<n>`, `listing/<id>`, `tx/<id>`, `user/<address>`, `stats`, `guide`.\n"
 	}
 }
 
@@ -970,33 +972,33 @@ func Render(path string) string {
 // halaman, bukan jumlah seluruh listing.
 func renderHome(page int) string {
 	out := "# RealmBazaar\n\n"
-	out += "Marketplace realm Gno — jual-beli realm jadi, dana ditahan escrow sampai pembeli konfirmasi. Fee " + strconv.Itoa(feePercent) + "% dari harga, dipotong saat dana cair.\n\n"
-	out += "Total listing: " + strconv.Itoa(TotalListings()) + " · Terjual: " + strconv.Itoa(SoldCount()) + " · Volume cair: " + strconv.FormatInt(totalVolume, 10) + " ugnot · Fee terkumpul: " + strconv.FormatInt(feesCollected, 10) + " ugnot · Dana ditahan escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n\n"
-	out += "## Daftar listing\n\n"
+	out += "A marketplace for finished Gno realms — the payment is held in escrow until the buyer confirms. Fee " + strconv.Itoa(feePercent) + "% of the price, deducted when the funds are released.\n\n"
+	out += "Total listings: " + strconv.Itoa(TotalListings()) + " · Sold: " + strconv.Itoa(SoldCount()) + " · Released volume: " + strconv.FormatInt(totalVolume, 10) + " ugnot · Fees collected: " + strconv.FormatInt(feesCollected, 10) + " ugnot · Held in escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n\n"
+	out += "## Listings\n\n"
 	if len(listingIDs) == 0 {
-		out += "Belum ada listing. Penjual bisa buat listing lewat `CreateListing` — lihat `guide`.\n"
+		out += "No listings yet. Sellers can create one with `CreateListing` — see `guide`.\n"
 		return out
 	}
 	totalPages := (len(listingIDs) + pageSize - 1) / pageSize
 	if page > totalPages {
-		out += "Halaman " + strconv.Itoa(page) + " tidak ada — total " + strconv.Itoa(totalPages) + " halaman. Buka halaman utama (rute kosong) buat halaman 1.\n"
+		out += "Page " + strconv.Itoa(page) + " does not exist — there are " + strconv.Itoa(totalPages) + " pages in total. Open the home page (empty route) for page 1.\n"
 		return out
 	}
 	pageListings, hasMore := ListingsPage((page-1)*pageSize, pageSize)
-	out += "| ID | Judul | Harga | Status | Verifikasi | Penjual |\n| --- | --- | --- | --- | --- | --- |\n"
+	out += "| ID | Title | Price | Status | Verification | Seller |\n| --- | --- | --- | --- | --- | --- |\n"
 	for _, l := range pageListings {
 		out += "| " + strconv.Itoa(l.ID) + " | " + escCell(l.Title) + " | " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot | " + listingStatusLabel(l.Status) + " | " + verifyLabel(l) + " | " + escCell(l.Seller.String()) + " |\n"
 	}
-	out += "\nHalaman " + strconv.Itoa(page) + " dari " + strconv.Itoa(totalPages) + "."
+	out += "\nPage " + strconv.Itoa(page) + " of " + strconv.Itoa(totalPages) + "."
 	if page > 1 {
-		out += " Sebelumnya: `page/" + strconv.Itoa(page-1) + "`."
+		out += " Previous: `page/" + strconv.Itoa(page-1) + "`."
 	}
 	if hasMore {
-		out += " Berikutnya: `page/" + strconv.Itoa(page+1) + "`."
+		out += " Next: `page/" + strconv.Itoa(page+1) + "`."
 	}
 	out += "\n"
-	out += "\nBuka detail: `listing/<id>`. Listing yang belum terverifikasi tetap bisa dibeli, tapi cek dulu path realm-nya sendiri sebelum bayar — verifikasi admin bukan jaminan realm aman 100%.\n"
-	out += "\nLihat juga: `stats` · `guide`.\n"
+	out += "\nOpen a listing: `listing/<id>`. Unverified listings can still be bought, but check the realm path yourself before paying — admin verification is not a guarantee that a realm is 100% safe.\n"
+	out += "\nSee also: `user/<address>` (your open escrows) · `stats` · `guide`.\n"
 	return out
 }
 
@@ -1004,39 +1006,39 @@ func renderHome(page int) string {
 func renderListing(id int) string {
 	l := GetListing(id)
 	if l == nil {
-		return "# Listing tidak ditemukan\n\nTidak ada listing dengan ID " + strconv.Itoa(id) + ".\n"
+		return "# Listing not found\n\nThere is no listing with ID " + strconv.Itoa(id) + ".\n"
 	}
 	out := "# " + escCell(l.Title) + "\n\n"
-	out += "- Path realm: `" + escCell(l.RealmPath) + "`\n"
-	out += "- Penjual: " + escCell(l.Seller.String()) + "\n"
+	out += "- Realm path: `" + escCell(l.RealmPath) + "`\n"
+	out += "- Seller: " + escCell(l.Seller.String()) + "\n"
 	rel, ref, rc, rs := SellerReputation(l.Seller)
-	out += "- Reputasi penjual: " + strconv.Itoa(rel) + " transaksi cair, " + strconv.Itoa(ref) + " refund"
+	out += "- Seller reputation: " + strconv.Itoa(rel) + " released, " + strconv.Itoa(ref) + " refunded"
 	if rc > 0 {
-		out += ", rating pembeli " + strconv.Itoa(rs) + "/" + strconv.Itoa(rc*5) + " dari " + strconv.Itoa(rc) + " review"
+		out += ", buyer rating " + strconv.Itoa(rs) + "/" + strconv.Itoa(rc*5) + " from " + strconv.Itoa(rc) + " reviews"
 	}
 	out += "\n"
-	out += "- Kategori: " + escCell(l.Category) + "\n"
-	out += "- Harga: " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot\n"
-	out += "- Fee marketplace (" + strconv.Itoa(feePercent) + "%): " + strconv.FormatInt(FeeFor(l.PriceUgnot), 10) + " ugnot — dipotong saat dana cair, penjual terima " + strconv.FormatInt(l.PriceUgnot-FeeFor(l.PriceUgnot), 10) + " ugnot\n"
+	out += "- Category: " + escCell(l.Category) + "\n"
+	out += "- Price: " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot\n"
+	out += "- Marketplace fee (" + strconv.Itoa(feePercent) + "%): " + strconv.FormatInt(FeeFor(l.PriceUgnot), 10) + " ugnot — deducted on release; the seller receives " + strconv.FormatInt(l.PriceUgnot-FeeFor(l.PriceUgnot), 10) + " ugnot\n"
 	out += "- Status: " + listingStatusLabel(l.Status) + "\n"
 	if l.Verified {
-		out += "- Verifikasi: Terverifikasi — admin sudah cek path realm ini live di Onyx dan fungsi yang dijanjikan ada.\n"
+		out += "- Verification: Verified — an admin checked this realm path is live and the promised functions exist.\n"
 		if l.VerifyNote != "" {
-			out += "- Catatan verifikasi: " + escCell(l.VerifyNote) + "\n"
+			out += "- Verification note: " + escCell(l.VerifyNote) + "\n"
 		}
 	} else {
-		out += "- Verifikasi: Belum terverifikasi — admin belum mengecek path realm ini. Jangan buru-buru beli; buka dulu path realm-nya dan baca kodenya sendiri. Tanda ini bukan berarti listing palsu, cuma belum dicek.\n"
+		out += "- Verification: Not verified — an admin has not checked this realm path yet. Do not rush to buy; open the realm path and read the code yourself first. This mark does not mean the listing is fake, only that it has not been checked yet.\n"
 	}
-	out += "\n## Deskripsi\n\n" + escText(l.Description) + "\n"
-	out += "\n## Cara beli\n\n"
-	out += "Panggil `Buy` dengan `-send` tepat " + strconv.FormatInt(l.PriceUgnot, 10) + "ugnot. Dana ditahan escrow di realm ini sampai kamu panggil `ConfirmReceipt` — atau buka dispute lewat `OpenDispute` kalau realm tidak sesuai deskripsi. Tenggat escrow 14 hari sejak beli: lewat itu tanpa konfirmasi/dispute, dana cair ke penjual.\n"
+	out += "\n## Description\n\n" + escText(l.Description) + "\n"
+	out += "\n## How to buy\n\n"
+	out += "Call `Buy` with `-send` set to exactly " + strconv.FormatInt(l.PriceUgnot, 10) + "ugnot. The funds are held in escrow in this realm until you call `ConfirmReceipt` — or open a dispute with `OpenDispute` if the realm is not as described. The escrow deadline is 14 days after purchase: after that, with no confirmation and no dispute, the funds are released to the seller.\n"
 	txs := TransactionsForListing(l.ID)
 	if len(txs) == 0 {
-		out += "\nBelum ada transaksi untuk listing ini.\n"
+		out += "\nNo transactions for this listing yet.\n"
 		return out
 	}
-	out += "\n## Transaksi listing ini\n\n"
-	out += "| ID | Pembeli | Jumlah | Status |\n| --- | --- | --- | --- |\n"
+	out += "\n## Transactions for this listing\n\n"
+	out += "| ID | Buyer | Amount | Status |\n| --- | --- | --- | --- |\n"
 	for _, tx := range txs {
 		out += "| " + strconv.Itoa(tx.ID) + " | " + escCell(tx.Buyer.String()) + " | " + strconv.FormatInt(tx.AmountUgnot, 10) + " ugnot | " + txStatusLabel(tx.Status) + " |\n"
 	}
@@ -1047,92 +1049,150 @@ func renderListing(id int) string {
 func renderTx(id int) string {
 	tx := GetTransaction(id)
 	if tx == nil {
-		return "# Transaksi tidak ditemukan\n\nTidak ada transaksi dengan ID " + strconv.Itoa(id) + ".\n"
+		return "# Transaction not found\n\nThere is no transaction with ID " + strconv.Itoa(id) + ".\n"
 	}
 	l := GetListing(tx.ListingID)
 	title := "?"
 	if l != nil {
 		title = l.Title
 	}
-	out := "# Transaksi " + strconv.Itoa(tx.ID) + " — " + escCell(title) + "\n\n"
+	out := "# Transaction " + strconv.Itoa(tx.ID) + " — " + escCell(title) + "\n\n"
 	out += "- Status: " + txStatusLabel(tx.Status) + "\n"
-	out += "- Pembeli: " + escCell(tx.Buyer.String()) + "\n"
-	out += "- Penjual: " + escCell(tx.Seller.String()) + "\n"
-	out += "- Jumlah: " + strconv.FormatInt(tx.AmountUgnot, 10) + " ugnot\n"
+	out += "- Buyer: " + escCell(tx.Buyer.String()) + "\n"
+	out += "- Seller: " + escCell(tx.Seller.String()) + "\n"
+	out += "- Amount: " + strconv.FormatInt(tx.AmountUgnot, 10) + " ugnot\n"
 	if tx.Status == txEscrow {
-		out += "- Tenggat escrow (unix): " + strconv.FormatInt(tx.DeadlineUnix, 10) + " — lewat tenggat itu, kalau pembeli belum konfirmasi dan belum membuka dispute, dana cair ke penjual lewat `ClaimEscrowTimeout`. Membuka dispute membekukan tenggat.\n"
+		out += "- Escrow deadline (unix): " + strconv.FormatInt(tx.DeadlineUnix, 10) + " — after that deadline, if the buyer has neither confirmed nor opened a dispute, the funds are released to the seller via `ClaimEscrowTimeout`. Opening a dispute freezes the deadline.\n"
 	}
-	out += "- Fee marketplace (" + strconv.Itoa(feePercent) + "%): " + strconv.FormatInt(tx.FeeUgnot, 10) + " ugnot\n"
+	out += "- Marketplace fee (" + strconv.Itoa(feePercent) + "%): " + strconv.FormatInt(tx.FeeUgnot, 10) + " ugnot\n"
 	if tx.Status == txReleased {
-		out += "- Diterima penjual: " + strconv.FormatInt(tx.AmountUgnot-tx.FeeUgnot, 10) + " ugnot\n"
+		out += "- Seller received: " + strconv.FormatInt(tx.AmountUgnot-tx.FeeUgnot, 10) + " ugnot\n"
 	}
 	for _, did := range disputeIDs {
 		d := disputes[did]
 		if d.TransactionID == tx.ID {
 			out += "\n## Dispute " + strconv.Itoa(d.ID) + "\n\n"
 			out += "- Status: " + d.Status + "\n"
-			out += "- Alasan pembeli: " + escCell(d.Reason) + "\n"
+			out += "- Buyer's reason: " + escCell(d.Reason) + "\n"
 			if d.SellerResponse != "" {
-				out += "- Jawaban penjual: " + escCell(d.SellerResponse) + "\n"
+				out += "- Seller's response: " + escCell(d.SellerResponse) + "\n"
 			}
 			if d.Status == disputeResolved {
 				if d.Refunded {
-					out += "- Keputusan admin: refund penuh ke pembeli.\n"
+					out += "- Admin decision: full refund to the buyer.\n"
 				} else {
-					out += "- Keputusan admin: dana cair ke penjual.\n"
+					out += "- Admin decision: funds released to the seller.\n"
 				}
 			}
 		}
 	}
 	revs := ReviewsForTx(tx.ID)
 	if len(revs) > 0 {
-		out += "\n## Review\n\n"
+		out += "\n## Reviews\n\n"
 		for _, r := range revs {
-			out += "- " + strconv.Itoa(r.Rating) + "/5 oleh " + escCell(r.Reviewer.String()) + ": " + escCell(r.Comment) + "\n"
+			out += "- " + strconv.Itoa(r.Rating) + "/5 by " + escCell(r.Reviewer.String()) + ": " + escCell(r.Comment) + "\n"
 		}
 	}
 	return out
 }
 
+// renderUser — escrow terbuka milik satu alamat (sebagai pembeli atau
+// penjual), dikelompokkan Active / Disputed / Timed out. Read-only:
+// tidak mengubah state, status Timed out diturunkan dari tenggat vs
+// waktu blok, sama seperti syarat ClaimEscrowTimeout. Baris dibatasi
+// maxPageLimit biar Render tidak membengkak buat alamat super aktif;
+// hitungan ringkasnya tetap atas semua escrow terbuka alamat itu.
+func renderUser(addr string) string {
+	if len(addr) != 40 || !strings.HasPrefix(addr, "g1") {
+		return "# User escrows\n\nInvalid address: " + escCell(addr) + "\n\nOpen `user/<address>` with a full g1 address.\n"
+	}
+	user := address(addr)
+	now := time.Now().Unix()
+	active, disputed, timedOut := 0, 0, 0
+	totalOpen, shown := 0, 0
+	rows := ""
+	for _, id := range transactionIDs {
+		tx := transactions[id]
+		if tx.Buyer != user && tx.Seller != user {
+			continue
+		}
+		if tx.Status != txEscrow && tx.Status != txDisputed {
+			continue
+		}
+		totalOpen++
+		role := "Buyer"
+		if tx.Seller == user {
+			role = "Seller"
+		}
+		label := "Active — held in escrow"
+		switch {
+		case tx.Status == txDisputed:
+			disputed++
+			label = "Disputed — funds held"
+		case now >= tx.DeadlineUnix:
+			timedOut++
+			label = "Timed out — releasable to the seller"
+		default:
+			active++
+		}
+		if shown < maxPageLimit {
+			rows += "| " + strconv.Itoa(tx.ID) + " | " + role + " | " + strconv.FormatInt(tx.AmountUgnot, 10) + " ugnot | " + label + " | " + strconv.FormatInt(tx.DeadlineUnix, 10) + " |\n"
+			shown++
+		}
+	}
+	out := "# Escrows for " + escCell(addr) + "\n\n"
+	out += "Open escrows: " + strconv.Itoa(totalOpen) + " · Active: " + strconv.Itoa(active) + " · Disputed: " + strconv.Itoa(disputed) + " · Timed out: " + strconv.Itoa(timedOut) + "\n\n"
+	if totalOpen == 0 {
+		out += "No open escrows for this address.\n"
+		return out
+	}
+	out += "| Tx | Role | Amount | Status | Deadline (unix) |\n| --- | --- | --- | --- | --- |\n" + rows
+	if totalOpen > shown {
+		out += "\nShowing the first " + strconv.Itoa(shown) + " of " + strconv.Itoa(totalOpen) + " open escrows.\n"
+	}
+	out += "\nOpen a transaction: `tx/<id>`. A timed-out escrow can be released to the seller with `ClaimEscrowTimeout`; opening a dispute before the deadline freezes it.\n"
+	return out
+}
+
 // renderStats — angka marketplace.
 func renderStats() string {
-	out := "# Statistik RealmBazaar\n\n"
-	out += "- Total listing: " + strconv.Itoa(TotalListings()) + "\n"
-	out += "- Terjual: " + strconv.Itoa(SoldCount()) + "\n"
-	out += "- Volume cair: " + strconv.FormatInt(totalVolume, 10) + " ugnot\n"
-	out += "- Dana ditahan escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n"
-	out += "- Fee terkumpul: " + strconv.FormatInt(feesCollected, 10) + " ugnot (" + strconv.Itoa(feePercent) + "% per transaksi cair)\n"
-	out += "- Total transaksi: " + strconv.Itoa(len(transactionIDs)) + "\n"
-	out += "- Total review: " + strconv.Itoa(len(reviewIDs)) + "\n"
-	out += "- Total dispute: " + strconv.Itoa(len(disputeIDs)) + "\n"
+	out := "# RealmBazaar statistics\n\n"
+	out += "- Total listings: " + strconv.Itoa(TotalListings()) + "\n"
+	out += "- Sold: " + strconv.Itoa(SoldCount()) + "\n"
+	out += "- Released volume: " + strconv.FormatInt(totalVolume, 10) + " ugnot\n"
+	out += "- Held in escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n"
+	out += "- Fees collected: " + strconv.FormatInt(feesCollected, 10) + " ugnot (" + strconv.Itoa(feePercent) + "% per released transaction)\n"
+	out += "- Total transactions: " + strconv.Itoa(len(transactionIDs)) + "\n"
+	out += "- Total reviews: " + strconv.Itoa(len(reviewIDs)) + "\n"
+	out += "- Total disputes: " + strconv.Itoa(len(disputeIDs)) + "\n"
 	if adminClaimed {
 		out += "- Admin: " + escCell(admin.String()) + "\n"
 	} else {
-		out += "- Admin: belum diklaim\n"
+		out += "- Admin: not claimed yet\n"
 	}
 	return out
 }
 
 // renderGuide — cara pakai + fee + peringatan verifikasi.
 func renderGuide() string {
-	out := "# Panduan RealmBazaar\n\n"
-	out += "Marketplace realm Gno — jual-beli realm jadi dengan escrow.\n\n"
-	out += "## Buat penjual\n\n"
-	out += "1. Panggil `CreateListing` dengan path realm (`gno.land/r/...`), judul, deskripsi, kategori, dan harga ugnot.\n"
-	out += "2. Tunggu admin verifikasi: admin cek path realm kamu live di Onyx dan fungsi yang dijanjikan ada, lalu menandai listing + catatan.\n"
-	out += "3. Kalau ada pembeli, dana ditahan escrow. Dana cair ke kamu (harga dikurangi fee 2%) setelah pembeli konfirmasi, setelah admin memutuskan dispute buat kamu, atau lewat tenggat escrow 14 hari kalau pembeli diam (`ClaimEscrowTimeout`).\n"
-	out += "4. Listing bisa dibatalkan lewat `CancelListing` — cuma sebelum ada pembeli.\n\n"
-	out += "## Buat pembeli\n\n"
-	out += "1. Cari di beranda (kata kunci atau kategori), buka `listing/<id>`.\n"
-	out += "2. Cek status verifikasi + fee 2% sebelum bayar. Listing belum terverifikasi tetap bisa dibeli, tapi buka dulu path realm-nya dan baca kodenya sendiri.\n"
-	out += "3. Beli lewat `Buy` dengan `-send` tepat harga ugnot. Dana ditahan escrow di realm — bukan langsung ke penjual.\n"
-	out += "4. Cek realm yang dibeli. Kalau sesuai, panggil `ConfirmReceipt` — dana cair ke penjual. Kalau tidak sesuai, panggil `OpenDispute` dengan alasan; penjual bisa jawab, admin yang memutuskan (refund penuh atau cair ke penjual).\n"
-	out += "5. Setelah transaksi selesai, kamu dan penjual bisa kasih review lewat `AddReview` (rating 1-5, satu per pihak).\n\n"
+	out := "# RealmBazaar guide\n\n"
+	out += "A marketplace for finished Gno realms, with escrow.\n\n"
+	out += "## For sellers\n\n"
+	out += "1. Call `CreateListing` with the realm path (`gno.land/r/...`), title, description, category, and price in ugnot.\n"
+	out += "2. Wait for admin verification: an admin checks that your realm path is live and the promised functions exist, then marks the listing with a note.\n"
+	out += "3. When someone buys, the funds are held in escrow. They are released to you (price minus the 2% fee) after the buyer confirms, after an admin settles a dispute in your favor, or after the 14-day escrow deadline if the buyer stays silent (`ClaimEscrowTimeout`).\n"
+	out += "4. A listing can be cancelled with `CancelListing` — only before anyone buys it.\n\n"
+	out += "## For buyers\n\n"
+	out += "1. Browse the home page (or search by keyword/category with the query functions), then open `listing/<id>`. Your own open escrows are listed at `user/<address>`.\n"
+	out += "2. Check the verification status and the 2% fee before paying. Unverified listings can still be bought, but open the realm path and read the code yourself first.\n"
+	out += "3. Buy with `Buy`, sending exactly the price in ugnot with `-send`. The funds are held in escrow in this realm — they do not go straight to the seller.\n"
+	out += "4. Check the realm you bought. If it matches the description, call `ConfirmReceipt` and the funds are released to the seller. If not, call `OpenDispute` with your reason; the seller can respond, and an admin decides (full refund or release to the seller).\n"
+	out += "5. After the transaction settles, you and the seller can each leave a review with `AddReview` (rating 1-5, one per party).\n\n"
 	out += "## Fee\n\n"
-	out += "Fee marketplace " + strconv.Itoa(feePercent) + "% dari harga, dipotong otomatis saat dana cair. Contoh: harga 10.000 ugnot, fee 200 ugnot, penjual terima 9.800 ugnot. Kalau dispute diputuskan refund, pembeli dapat penuh 10.000 ugnot — tidak ada fee.\n\n"
-	out += "## Yang perlu diingat\n\n"
-	out += "- Verifikasi admin artinya path realm sudah dicek live + fungsinya ada — bukan jaminan realm aman 100% atau bebas bug. Baca kodenya sebelum beli.\n"
-	out += "- Dana escrow keluar lewat tiga jalur: konfirmasi pembeli, keputusan dispute admin, atau tenggat escrow. Tenggatnya 14 hari sejak beli — lewat itu, kalau pembeli diam (tidak konfirmasi, tidak dispute), siapa pun bisa mencairkan dana ke penjual lewat `ClaimEscrowTimeout`. Pembeli yang realm-nya bermasalah wajib membuka dispute SEBELUM tenggat; dispute yang terbuka membekukan tenggat sampai admin memutuskan.\n"
-	out += "- Admin tidak bisa ambil dana escrow; admin cuma bisa menarik fee yang sudah terkumpul lewat `WithdrawFees`.\n"
+	out += "The marketplace fee is " + strconv.Itoa(feePercent) + "% of the price, deducted automatically when the funds are released. Example: price 10,000 ugnot, fee 200 ugnot, seller receives 9,800 ugnot. If a dispute is settled as a refund, the buyer gets the full 10,000 ugnot back — no fee.\n\n"
+	out += "## Good to know\n\n"
+	out += "- Verified means an admin checked this realm path is live and the promised functions exist — it is not a guarantee that the realm is 100% safe or bug-free. Read the code before buying.\n"
+	out += "- Escrowed funds leave through three paths: buyer confirmation, an admin dispute decision, or the escrow deadline. The deadline is 14 days after purchase — after that, if the buyer stays silent (no confirmation, no dispute), anyone can release the funds to the seller with `ClaimEscrowTimeout`. A buyer whose realm is faulty must open a dispute BEFORE the deadline; an open dispute freezes the deadline until an admin decides.\n"
+	out += "- The admin cannot take escrowed funds; the admin can only withdraw fees already collected, via `WithdrawFees`.\n"
 	return out
 }
