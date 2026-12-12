@@ -7,6 +7,11 @@ are in the v2 code (`r/market/`), redeployed the same day as
 Both packages are still `inert` (approver service degraded); v1 in
 `deploy/` is superseded and should not be used.
 
+Audit round 2 (13 Dec 2026) changed `r/market/` only — **not
+deployed**. It is a v3 candidate; everything below marked "v3
+candidate" does not protect the live v2 path until v3 is deployed on
+a fresh path and enabled by the approver.
+
 ## Fixed in v2
 
 | Severity | Finding | Fix |
@@ -31,6 +36,27 @@ Reviews are proof-of-transaction only (buyer/seller of a settled tx,
 one each). `SellerReputation` counts buyer ratings only, so a seller
 cannot inflate their own score.
 
+## Fixed in v3 candidate (not deployed)
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| Medium | No escrow timeout: a silent buyer locked the seller's funds forever; the only exits were buyer confirm or an admin-settled dispute. | 14-day deadline stamped at `Buy` (`DeadlineUnix`, block time). Past it, with status still `escrow`, anyone may call `ClaimEscrowTimeout` — funds go to the seller minus fee, never to the caller. Release-to-seller, not auto-refund: realm handover is off-chain, so auto-refund would let a buyer take the handover and the refund. An open dispute (status `disputed`) blocks the claim until the admin settles, so a buyer who disputes in time cannot be timed out. Boundary is `>=` deadline, tested at exactly the deadline and 1 second before. Block time over block height: validator drift is seconds, the window is 14 days; block duration is not a calendar guarantee. |
+| Low | Render/search returned every listing; output and scan grew without bound (listing-spam DoS on the home page). | Render pages at 20 (`page/<n>`); `ListingsPage` is O(limit), `SearchListingsPage`/`ListingsByCategoryPage` stop scanning once the page (+1 for `hasMore`) is filled; limit clamped to 50. Unpaginated getters kept for compatibility, documented as unbounded. |
+
+Sibling-function check for the new payout path: `ConfirmReceipt`,
+`ClaimEscrowTimeout`, and `ResolveDispute` all guard on status, set
+status + accounting before `payOut` (CEI), and pay only the
+transaction's buyer/seller. `WithdrawFees` still reaches only the fee
+balance. 42/42 tests green (6 new).
+
+Residual timeout risk, stated plainly: a buyer who neither confirms
+nor disputes for 14 days loses the escrow even if the realm was bad —
+the deadline is disclosed in `guide`, on the listing page, and on
+`tx/<id>` before that can happen. A seller who delivers nothing and
+waits out a sleeping buyer also collects; that is the same trade-off
+every timed escrow makes, and the dispute window is the buyer's
+protection.
+
 ## Known limitations (not fixed)
 
 - Ownership/control transfer of the sold realm is an off-chain
@@ -39,9 +65,13 @@ cannot inflate their own score.
   control of the realm at that path.
 - Named namespaces cannot be ownership-proven in-realm; they rely on
   admin verification.
-- No escrow timeout: a silent buyer locks funds until they act.
+- No escrow timeout **on deployed v2**: a silent buyer locks funds
+  until they act. Fixed in the v3 candidate above, pending redeploy.
 - Single admin (verify/dispute/fees). Multisig/DAO admin is the
   post-hackathon step; rent-to-own/trial was rejected as scope creep
   with no enforcement mechanism for "returning" a realm.
-- Search/render iterate all listings; fine at hackathon scale, would
-  need pagination before real volume.
+- Pagination bounds Render/search output (v3 candidate), but
+  `SoldCount`/`EscrowHeld`/`SellerReputation`/duplicate-listing check
+  still iterate all records, and deep search pages still scan from the
+  start (no index). Fine at hackathon scale; counters/indexes next,
+  kept out of the timeout change on purpose.

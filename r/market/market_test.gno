@@ -5,6 +5,7 @@ import (
 	"chain/banker"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Alamat test — bech32 valid, diambil dari pola test realm resmi
@@ -974,4 +975,200 @@ func TestReputasiPenjualDanKategoriNormal(cur realm, t *testing.T) {
 	if out := Render("listing/1"); !strings.Contains(out, "Reputasi penjual") {
 		t.Fatalf("Render detail harusnya tampilkan reputasi penjual:\n%s", out)
 	}
+}
+
+// --- Ronde audit 2: tenggat escrow + pagination ---
+// time.Now() di mesin test Gno dibekukan, jadi tenggat digeser manual
+// lewat field tx (pola yang sama dipakai test atomicswap resmi).
+
+func TestTenggatEscrowDipasangSaatBuy(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 10000, cur)
+	tx := GetTransaction(txID)
+	if tx.DeadlineUnix <= 0 {
+		t.Fatalf("DeadlineUnix tidak dipasang saat Buy: %d", tx.DeadlineUnix)
+	}
+	if got := EscrowTimeoutSeconds(); got != 14*24*60*60 {
+		t.Fatalf("EscrowTimeoutSeconds() = %d, maunya 14 hari", got)
+	}
+	// Belum lewat tenggat: klaim ditolak, dana tetap ditahan.
+	expectAbort(t, "tenggat escrow belum lewat", func() {
+		ClaimEscrowTimeout(cross(cur), txID)
+	})
+	// Satu detik sebelum tenggat: tetap ditolak (boundary).
+	transactions[txID].DeadlineUnix = time.Now().Unix() + 1
+	expectAbort(t, "tenggat escrow belum lewat", func() {
+		ClaimEscrowTimeout(cross(cur), txID)
+	})
+	if got := EscrowHeld(); got != 10000 {
+		t.Fatalf("EscrowHeld() habis klaim dini gagal = %d, maunya 10000", got)
+	}
+}
+
+func TestKlaimTenggatCairKeSeller(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 10000, cur)
+	// Tepat di tenggat (==, boundary >=): boleh cair. Pemanggil pihak
+	// ketiga — dana tetap ke penjual, bukan ke pemanggil.
+	transactions[txID].DeadlineUnix = time.Now().Unix()
+	sellerBefore := balanceOf(sellerAddr)
+	otherBefore := balanceOf(otherAddr)
+	testing.SetRealm(testing.NewUserRealm(otherAddr))
+	ClaimEscrowTimeout(cross(cur), txID)
+	if got := GetTransaction(txID).Status; got != txReleased {
+		t.Fatalf("status tx habis klaim tenggat = %q, maunya released", got)
+	}
+	if got := balanceOf(sellerAddr) - sellerBefore; got != 9800 {
+		t.Fatalf("penjual terima %d ugnot, maunya 9800 (10000 - fee 200)", got)
+	}
+	if got := balanceOf(otherAddr) - otherBefore; got != 0 {
+		t.Fatalf("pemanggil pihak ketiga terima %d ugnot, maunya 0", got)
+	}
+	if got := FeesCollected(); got != 200 {
+		t.Fatalf("fee habis klaim tenggat = %d, maunya 200", got)
+	}
+	if got := TotalVolume(); got != 10000 {
+		t.Fatalf("totalVolume habis klaim tenggat = %d, maunya 10000", got)
+	}
+	// Klaim kedua + konfirmasi pembeli sesudahnya: ditolak.
+	expectAbort(t, "tidak dalam escrow", func() {
+		ClaimEscrowTimeout(cross(cur), txID)
+	})
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	expectAbort(t, "tidak dalam escrow", func() {
+		ConfirmReceipt(cross(cur), txID)
+	})
+}
+
+func TestDisputeMembekukanTenggat(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 10000, cur)
+	OpenDispute(cross(cur), txID, "Realm tidak sesuai deskripsi.")
+	// Tenggat lewat pun, dispute terbuka memblokir klaim tenggat.
+	transactions[txID].DeadlineUnix = 1
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	expectAbort(t, "tidak dalam escrow", func() {
+		ClaimEscrowTimeout(cross(cur), txID)
+	})
+	if got := EscrowHeld(); got != 10000 {
+		t.Fatalf("dana dispute harus tetap ditahan, EscrowHeld() = %d", got)
+	}
+}
+
+func TestPaginationListing(cur realm, t *testing.T) {
+	resetState()
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	for i := 1; i <= 55; i++ {
+		makeListingFull("gno.land/r/demo/realm"+itoaTest(i), "Realm "+itoaTest(i), "Deskripsi realm.", "tools", 100, cur)
+	}
+	page, hasMore := ListingsPage(0, 20)
+	if len(page) != 20 || !hasMore || page[0].ID != 1 || page[19].ID != 20 {
+		t.Fatalf("halaman 1 salah: len=%d hasMore=%v", len(page), hasMore)
+	}
+	page, hasMore = ListingsPage(40, 20)
+	if len(page) != 15 || hasMore || page[0].ID != 41 {
+		t.Fatalf("halaman terakhir salah: len=%d hasMore=%v", len(page), hasMore)
+	}
+	// Offset di luar jangkauan: kosong, bukan panik.
+	page, hasMore = ListingsPage(1000, 20)
+	if len(page) != 0 || hasMore {
+		t.Fatalf("offset luar jangkauan: len=%d hasMore=%v, maunya 0/false", len(page), hasMore)
+	}
+	// Limit raksasa dipotong ke maxPageLimit (50).
+	page, hasMore = ListingsPage(0, 1000)
+	if len(page) != 50 || !hasMore {
+		t.Fatalf("limit harus dipotong 50: len=%d hasMore=%v", len(page), hasMore)
+	}
+	// Limit <= 0 jadi pageSize, offset negatif jadi 0.
+	page, _ = ListingsPage(-5, 0)
+	if len(page) != 20 || page[0].ID != 1 {
+		t.Fatalf("clamp offset/limit salah: len=%d", len(page))
+	}
+}
+
+func TestPaginationSearchDanKategori(cur realm, t *testing.T) {
+	resetState()
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	for i := 1; i <= 30; i++ {
+		cat := "tools"
+		if i%3 == 0 {
+			cat = "game"
+		}
+		makeListingFull("gno.land/r/demo/r"+itoaTest(i), "Kupon Realm "+itoaTest(i), "Deskripsi.", cat, 100, cur)
+	}
+	// Search "kupon" cocok 30: halaman 20 + 10.
+	page, hasMore := SearchListingsPage("KUPON", 0, 20)
+	if len(page) != 20 || !hasMore {
+		t.Fatalf("search halaman 1: len=%d hasMore=%v, maunya 20/true", len(page), hasMore)
+	}
+	page, hasMore = SearchListingsPage("kupon", 20, 20)
+	if len(page) != 10 || hasMore {
+		t.Fatalf("search halaman 2: len=%d hasMore=%v, maunya 10/false", len(page), hasMore)
+	}
+	page, hasMore = SearchListingsPage("tidak-ada", 0, 20)
+	if len(page) != 0 || hasMore {
+		t.Fatalf("search tanpa hasil: len=%d hasMore=%v", len(page), hasMore)
+	}
+	// Kategori game = 10 listing (i kelipatan 3).
+	page, hasMore = ListingsByCategoryPage("GAME", 0, 4)
+	if len(page) != 4 || !hasMore {
+		t.Fatalf("kategori halaman 1: len=%d hasMore=%v, maunya 4/true", len(page), hasMore)
+	}
+	page, hasMore = ListingsByCategoryPage("game", 8, 4)
+	if len(page) != 2 || hasMore {
+		t.Fatalf("kategori halaman terakhir: len=%d hasMore=%v, maunya 2/false", len(page), hasMore)
+	}
+}
+
+func TestRenderPagination(cur realm, t *testing.T) {
+	resetState()
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	for i := 1; i <= 25; i++ {
+		makeListingFull("gno.land/r/demo/p"+itoaTest(i), "JudulUnik"+itoaTest(i), "Deskripsi.", "tools", 100, cur)
+	}
+	home := Render("")
+	if !strings.Contains(home, "JudulUnik1") || strings.Contains(home, "JudulUnik21") {
+		t.Fatalf("Render halaman 1 harusnya memuat listing 1, bukan 21")
+	}
+	if !strings.Contains(home, "Halaman 1 dari 2") || !strings.Contains(home, "page/2") {
+		t.Fatalf("Render halaman 1 harusnya ada navigasi ke page/2:\n%s", home)
+	}
+	page2 := Render("page/2")
+	if !strings.Contains(page2, "JudulUnik21") || !strings.Contains(page2, "JudulUnik25") {
+		t.Fatalf("Render page/2 harusnya memuat listing 21-25")
+	}
+	if out := Render("page/99"); !strings.Contains(out, "tidak ada") {
+		t.Fatalf("Render page/99 harusnya bilang tidak ada:\n%s", out)
+	}
+	if out := Render("page/0"); !strings.Contains(out, "tidak valid") {
+		t.Fatalf("Render page/0 harusnya bilang tidak valid:\n%s", out)
+	}
+	if out := Render("page/abc"); !strings.Contains(out, "tidak valid") {
+		t.Fatalf("Render page/abc harusnya bilang tidak valid:\n%s", out)
+	}
+}
+
+// itoaTest — strconv.Itoa tanpa import tambahan di file test.
+func itoaTest(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	digits := ""
+	for n > 0 {
+		digits = string(rune('0'+n%10)) + digits
+		n /= 10
+	}
+	return digits
 }

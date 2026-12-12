@@ -3,6 +3,9 @@
 // Jual-beli realm jadi: penjual bikin listing, pembeli bayar ke escrow,
 // dana cair ke penjual setelah pembeli konfirmasi (atau refund lewat
 // dispute yang diputuskan admin). Fee 2% dari harga, dipotong saat cair.
+// Pembeli diam bukan jalan buntu: lewat tenggat escrow (14 hari sejak
+// beli) dana bisa dicairkan ke penjual lewat ClaimEscrowTimeout —
+// kecuali pembeli sudah membuka dispute, yang membekukan tenggat itu.
 //
 // Soal admin: admin DITUNJUK sebagai literal alamat deployer di kode
 // (designatedAdmin), bukan pemanggil pertama — ClaimAdmin versi awal
@@ -27,10 +30,39 @@ import (
 	"chain/runtime/unsafe"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Fee marketplace: 2% dari harga, pembulatan ke bawah (integer).
 const feePercent = 2
+
+// Tenggat escrow: 14 hari sejak Buy. Lewat itu, kalau pembeli tidak
+// konfirmasi DAN tidak membuka dispute, dana cair ke penjual lewat
+// ClaimEscrowTimeout. Arahnya sengaja ke penjual, bukan refund otomatis
+// ke pembeli: penyerahan realm itu off-chain (hak admin/repo/docs),
+// jadi refund otomatis berarti pembeli bisa menerima penyerahan lalu
+// diam dan dapat uangnya kembali — dobel untung, penjual tidak punya
+// cara menarik realm-nya lagi. Cair-ke-penjual adalah arah standar
+// escrow marketplace: pembeli tahu tenggatnya di muka (ditampilkan di
+// halaman tx + guide) dan cukup membuka dispute sebelum tenggat untuk
+// membekukannya. 14 hari: cukup buat membaca kode realm + serah-terima
+// off-chain lintas zona waktu/libur, tidak selama 30 hari yang mengunci
+// modal penjual. Waktu yang dipakai time.Now() = waktu blok chain
+// (monoton, drift validator jauh di bawah jendela 14 hari); block
+// height tidak dipakai karena durasi blok Onyx tidak dijamin konstan,
+// jadi "X blok" bukan tenggat kalender yang bisa dijanjikan ke pembeli.
+const escrowTimeoutSeconds int64 = 14 * 24 * 60 * 60
+
+// Pagination: ukuran halaman Render + batas limit getter berpaginasi.
+// Tanpa ini Render/search mengembalikan SEMUA listing — makin banyak
+// listing, makin berat halaman (dan makin gampang di-DoS dengan listing
+// spam). Getter lama (Listings/SearchListings/ListingsByCategory)
+// dipertahankan buat kompatibilitas pemanggil, tapi tidak terbatas;
+// pemanggil baru pakai varian *Page.
+const (
+	pageSize     = 20
+	maxPageLimit = 50
+)
 
 // designatedAdmin — satu-satunya alamat yang boleh jadi admin.
 // Literal deployer; ganti alamat ini sebelum redeploy bila admin
@@ -94,6 +126,10 @@ type Transaction struct {
 	AmountUgnot int64
 	FeeUgnot    int64
 	Status      string
+	// DeadlineUnix — tenggat escrow (unix detik, waktu blok saat Buy
+	// + escrowTimeoutSeconds). Lewat tenggat + status masih escrow
+	// (bukan dispute) = dana boleh cair ke penjual.
+	DeadlineUnix int64
 }
 
 // Review — satu ulasan dari satu pihak untuk satu transaksi.
@@ -364,6 +400,94 @@ func ListingsByCategory(category string) []*Listing {
 	return out
 }
 
+// clampPage — normalisasi offset/limit pagination: offset negatif
+// jadi 0, limit <= 0 jadi pageSize, limit di atas maxPageLimit
+// dipotong. Getter query tidak panik gara-gara parameter halaman —
+// halaman di luar jangkauan cukup mengembalikan slice kosong.
+func clampPage(offset, limit int) (int, int) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = pageSize
+	}
+	if limit > maxPageLimit {
+		limit = maxPageLimit
+	}
+	return offset, limit
+}
+
+// ListingsPage — satu halaman listing (urut dibuat) + hasMore.
+// Kerja O(limit): slice langsung dari listingIDs, tidak iterasi semua.
+func ListingsPage(offset, limit int) ([]*Listing, bool) {
+	offset, limit = clampPage(offset, limit)
+	out := []*Listing{}
+	if offset >= len(listingIDs) {
+		return out, false
+	}
+	end := offset + limit
+	hasMore := end < len(listingIDs)
+	if end > len(listingIDs) {
+		end = len(listingIDs)
+	}
+	for _, id := range listingIDs[offset:end] {
+		out = append(out, copyListing(listings[id]))
+	}
+	return out, hasMore
+}
+
+// SearchListingsPage — seperti SearchListings tapi berpaginasi.
+// Scan berhenti begitu offset+limit+1 kecocokan terkumpul (yang +1
+// buat hasMore), jadi halaman awal tidak membayar scan seluruh
+// katalog. Halaman dalam tetap scan dari awal — tanpa indeks, itu
+// batas jujurnya; yang dibatasi di sini ukuran hasil + kerja halaman
+// awal, bukan kompleksitas worst-case.
+func SearchListingsPage(keyword string, offset, limit int) ([]*Listing, bool) {
+	offset, limit = clampPage(offset, limit)
+	kw := strings.ToLower(keyword)
+	out := []*Listing{}
+	seen := 0
+	for _, id := range listingIDs {
+		l := listings[id]
+		if !strings.Contains(strings.ToLower(l.Title), kw) &&
+			!strings.Contains(strings.ToLower(l.Description), kw) &&
+			!strings.Contains(strings.ToLower(l.Category), kw) &&
+			!strings.Contains(strings.ToLower(l.RealmPath), kw) {
+			continue
+		}
+		if seen >= offset && len(out) < limit {
+			out = append(out, copyListing(l))
+		}
+		seen++
+		if seen > offset+limit {
+			return out, true
+		}
+	}
+	return out, false
+}
+
+// ListingsByCategoryPage — seperti ListingsByCategory tapi berpaginasi,
+// scan berhenti dini sama seperti SearchListingsPage.
+func ListingsByCategoryPage(category string, offset, limit int) ([]*Listing, bool) {
+	offset, limit = clampPage(offset, limit)
+	cat := strings.ToLower(category)
+	out := []*Listing{}
+	seen := 0
+	for _, id := range listingIDs {
+		if strings.ToLower(listings[id].Category) != cat {
+			continue
+		}
+		if seen >= offset && len(out) < limit {
+			out = append(out, copyListing(listings[id]))
+		}
+		seen++
+		if seen > offset+limit {
+			return out, true
+		}
+	}
+	return out, false
+}
+
 // TransactionsForListing — semua transaksi untuk satu listing.
 func TransactionsForListing(listingID int) []*Transaction {
 	out := []*Transaction{}
@@ -508,13 +632,14 @@ func Buy(cur realm, listingID int) int {
 	nextTxID++
 	id := nextTxID
 	transactions[id] = &Transaction{
-		ID:          id,
-		ListingID:   listingID,
-		Buyer:       buyer,
-		Seller:      l.Seller,
-		AmountUgnot: l.PriceUgnot,
-		FeeUgnot:    FeeFor(l.PriceUgnot),
-		Status:      txEscrow,
+		ID:           id,
+		ListingID:    listingID,
+		Buyer:        buyer,
+		Seller:       l.Seller,
+		AmountUgnot:  l.PriceUgnot,
+		FeeUgnot:     FeeFor(l.PriceUgnot),
+		Status:       txEscrow,
+		DeadlineUnix: time.Now().Unix() + escrowTimeoutSeconds,
 	}
 	transactionIDs = append(transactionIDs, id)
 	l.Status = listingSold
@@ -522,7 +647,8 @@ func Buy(cur realm, listingID int) int {
 }
 
 // payOut kirim koin dari realm ke satu alamat. Dipanggil HANYA dari
-// ConfirmReceipt dan ResolveDispute — dua-duanya sudah ubah status dan
+// ConfirmReceipt, ClaimEscrowTimeout, dan ResolveDispute — semuanya
+// sudah ubah status dan
 // accounting dulu sebelum manggil ini (CEI). Tidak ada jalur lain yang
 // mengirim koin ke penjual/pembeli.
 func payOut(cur realm, to address, amount int64) {
@@ -541,6 +667,36 @@ func ConfirmReceipt(cur realm, txID int) {
 		panic("hanya pembeli transaksi ini yang bisa konfirmasi")
 	}
 	// Ubah state dulu, baru transfer.
+	tx.Status = txReleased
+	feesCollected += tx.FeeUgnot
+	totalVolume += tx.AmountUgnot
+	payOut(cur, tx.Seller, tx.AmountUgnot-tx.FeeUgnot)
+}
+
+// EscrowTimeoutSeconds — tenggat escrow dalam detik sejak Buy.
+func EscrowTimeoutSeconds() int64 {
+	return escrowTimeoutSeconds
+}
+
+// ClaimEscrowTimeout — cairkan escrow ke penjual setelah tenggat lewat
+// dan pembeli diam (tidak konfirmasi, tidak dispute). Siapa pun boleh
+// memanggil: tujuan dana tetap penjual transaksi ini, pemanggil tidak
+// bisa mengarahkan dana ke dirinya, jadi tidak ada yang bisa dicuri —
+// dan penjual yang kuncinya hilang/alamatnya pasif tidak mengunci dana
+// selamanya. Balapan di detik tenggat (dispute pembeli vs klaim ini)
+// melekat pada tenggat apa pun dan sama saja kalau hanya penjual yang
+// boleh klaim; pembeli punya 14 hari penuh buat membuka dispute, dan
+// dispute yang terbuka (status disputed) membekukan jalur ini total
+// sampai admin memutuskan.
+func ClaimEscrowTimeout(cur realm, txID int) {
+	tx := mustTx(txID)
+	if tx.Status != txEscrow {
+		panic("transaksi tidak dalam escrow (sudah selesai atau dispute)")
+	}
+	if time.Now().Unix() < tx.DeadlineUnix {
+		panic("tenggat escrow belum lewat")
+	}
+	// Ubah state dulu, baru transfer (CEI, sama seperti ConfirmReceipt).
 	tx.Status = txReleased
 	feesCollected += tx.FeeUgnot
 	totalVolume += tx.AmountUgnot
@@ -776,12 +932,18 @@ func verifyLabel(l *Listing) string {
 }
 
 // Render — halaman realm di gnoweb. Rute:
-// "" = beranda (daftar listing), "listing/<id>", "tx/<id>",
+// "" = beranda halaman 1, "page/<n>", "listing/<id>", "tx/<id>",
 // "stats", "guide".
 func Render(path string) string {
 	switch {
 	case path == "":
-		return renderHome()
+		return renderHome(1)
+	case strings.HasPrefix(path, "page/"):
+		n, err := strconv.Atoi(path[len("page/"):])
+		if err != nil || n < 1 {
+			return "# Halaman tidak ditemukan\n\nNomor halaman tidak valid.\n"
+		}
+		return renderHome(n)
 	case path == "stats":
 		return renderStats()
 	case path == "guide":
@@ -799,12 +961,14 @@ func Render(path string) string {
 		}
 		return renderTx(id)
 	default:
-		return "# RealmBazaar\n\nRute tidak dikenal: " + escCell(path) + "\n\nRute yang ada: halaman utama (kosong), `listing/<id>`, `tx/<id>`, `stats`, `guide`.\n"
+		return "# RealmBazaar\n\nRute tidak dikenal: " + escCell(path) + "\n\nRute yang ada: halaman utama (kosong), `page/<n>`, `listing/<id>`, `tx/<id>`, `stats`, `guide`.\n"
 	}
 }
 
-// renderHome — daftar listing + angka ringkas.
-func renderHome() string {
+// renderHome — daftar listing satu halaman (pageSize per halaman,
+// halaman 1 = rute kosong) + angka ringkas. Output dibatasi ukuran
+// halaman, bukan jumlah seluruh listing.
+func renderHome(page int) string {
 	out := "# RealmBazaar\n\n"
 	out += "Marketplace realm Gno — jual-beli realm jadi, dana ditahan escrow sampai pembeli konfirmasi. Fee " + strconv.Itoa(feePercent) + "% dari harga, dipotong saat dana cair.\n\n"
 	out += "Total listing: " + strconv.Itoa(TotalListings()) + " · Terjual: " + strconv.Itoa(SoldCount()) + " · Volume cair: " + strconv.FormatInt(totalVolume, 10) + " ugnot · Fee terkumpul: " + strconv.FormatInt(feesCollected, 10) + " ugnot · Dana ditahan escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n\n"
@@ -813,11 +977,24 @@ func renderHome() string {
 		out += "Belum ada listing. Penjual bisa buat listing lewat `CreateListing` — lihat `guide`.\n"
 		return out
 	}
+	totalPages := (len(listingIDs) + pageSize - 1) / pageSize
+	if page > totalPages {
+		out += "Halaman " + strconv.Itoa(page) + " tidak ada — total " + strconv.Itoa(totalPages) + " halaman. Buka halaman utama (rute kosong) buat halaman 1.\n"
+		return out
+	}
+	pageListings, hasMore := ListingsPage((page-1)*pageSize, pageSize)
 	out += "| ID | Judul | Harga | Status | Verifikasi | Penjual |\n| --- | --- | --- | --- | --- | --- |\n"
-	for _, id := range listingIDs {
-		l := listings[id]
+	for _, l := range pageListings {
 		out += "| " + strconv.Itoa(l.ID) + " | " + escCell(l.Title) + " | " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot | " + listingStatusLabel(l.Status) + " | " + verifyLabel(l) + " | " + escCell(l.Seller.String()) + " |\n"
 	}
+	out += "\nHalaman " + strconv.Itoa(page) + " dari " + strconv.Itoa(totalPages) + "."
+	if page > 1 {
+		out += " Sebelumnya: `page/" + strconv.Itoa(page-1) + "`."
+	}
+	if hasMore {
+		out += " Berikutnya: `page/" + strconv.Itoa(page+1) + "`."
+	}
+	out += "\n"
 	out += "\nBuka detail: `listing/<id>`. Listing yang belum terverifikasi tetap bisa dibeli, tapi cek dulu path realm-nya sendiri sebelum bayar — verifikasi admin bukan jaminan realm aman 100%.\n"
 	out += "\nLihat juga: `stats` · `guide`.\n"
 	return out
@@ -852,7 +1029,7 @@ func renderListing(id int) string {
 	}
 	out += "\n## Deskripsi\n\n" + escText(l.Description) + "\n"
 	out += "\n## Cara beli\n\n"
-	out += "Panggil `Buy` dengan `-send` tepat " + strconv.FormatInt(l.PriceUgnot, 10) + "ugnot. Dana ditahan escrow di realm ini sampai kamu panggil `ConfirmReceipt` — atau buka dispute lewat `OpenDispute` kalau realm tidak sesuai deskripsi.\n"
+	out += "Panggil `Buy` dengan `-send` tepat " + strconv.FormatInt(l.PriceUgnot, 10) + "ugnot. Dana ditahan escrow di realm ini sampai kamu panggil `ConfirmReceipt` — atau buka dispute lewat `OpenDispute` kalau realm tidak sesuai deskripsi. Tenggat escrow 14 hari sejak beli: lewat itu tanpa konfirmasi/dispute, dana cair ke penjual.\n"
 	txs := TransactionsForListing(l.ID)
 	if len(txs) == 0 {
 		out += "\nBelum ada transaksi untuk listing ini.\n"
@@ -882,6 +1059,9 @@ func renderTx(id int) string {
 	out += "- Pembeli: " + escCell(tx.Buyer.String()) + "\n"
 	out += "- Penjual: " + escCell(tx.Seller.String()) + "\n"
 	out += "- Jumlah: " + strconv.FormatInt(tx.AmountUgnot, 10) + " ugnot\n"
+	if tx.Status == txEscrow {
+		out += "- Tenggat escrow (unix): " + strconv.FormatInt(tx.DeadlineUnix, 10) + " — lewat tenggat itu, kalau pembeli belum konfirmasi dan belum membuka dispute, dana cair ke penjual lewat `ClaimEscrowTimeout`. Membuka dispute membekukan tenggat.\n"
+	}
 	out += "- Fee marketplace (" + strconv.Itoa(feePercent) + "%): " + strconv.FormatInt(tx.FeeUgnot, 10) + " ugnot\n"
 	if tx.Status == txReleased {
 		out += "- Diterima penjual: " + strconv.FormatInt(tx.AmountUgnot-tx.FeeUgnot, 10) + " ugnot\n"
@@ -940,7 +1120,7 @@ func renderGuide() string {
 	out += "## Buat penjual\n\n"
 	out += "1. Panggil `CreateListing` dengan path realm (`gno.land/r/...`), judul, deskripsi, kategori, dan harga ugnot.\n"
 	out += "2. Tunggu admin verifikasi: admin cek path realm kamu live di Onyx dan fungsi yang dijanjikan ada, lalu menandai listing + catatan.\n"
-	out += "3. Kalau ada pembeli, dana ditahan escrow. Dana cair ke kamu (harga dikurangi fee 2%) setelah pembeli konfirmasi, atau setelah admin memutuskan dispute buat kamu.\n"
+	out += "3. Kalau ada pembeli, dana ditahan escrow. Dana cair ke kamu (harga dikurangi fee 2%) setelah pembeli konfirmasi, setelah admin memutuskan dispute buat kamu, atau lewat tenggat escrow 14 hari kalau pembeli diam (`ClaimEscrowTimeout`).\n"
 	out += "4. Listing bisa dibatalkan lewat `CancelListing` — cuma sebelum ada pembeli.\n\n"
 	out += "## Buat pembeli\n\n"
 	out += "1. Cari di beranda (kata kunci atau kategori), buka `listing/<id>`.\n"
@@ -952,7 +1132,7 @@ func renderGuide() string {
 	out += "Fee marketplace " + strconv.Itoa(feePercent) + "% dari harga, dipotong otomatis saat dana cair. Contoh: harga 10.000 ugnot, fee 200 ugnot, penjual terima 9.800 ugnot. Kalau dispute diputuskan refund, pembeli dapat penuh 10.000 ugnot — tidak ada fee.\n\n"
 	out += "## Yang perlu diingat\n\n"
 	out += "- Verifikasi admin artinya path realm sudah dicek live + fungsinya ada — bukan jaminan realm aman 100% atau bebas bug. Baca kodenya sebelum beli.\n"
-	out += "- Dana escrow cuma keluar lewat dua jalur: konfirmasi pembeli atau keputusan dispute admin. Tidak ada pencairan otomatis dan tidak ada tenggat — kalau pembeli diam saja, dana tetap ditahan sampai ada aksi.\n"
+	out += "- Dana escrow keluar lewat tiga jalur: konfirmasi pembeli, keputusan dispute admin, atau tenggat escrow. Tenggatnya 14 hari sejak beli — lewat itu, kalau pembeli diam (tidak konfirmasi, tidak dispute), siapa pun bisa mencairkan dana ke penjual lewat `ClaimEscrowTimeout`. Pembeli yang realm-nya bermasalah wajib membuka dispute SEBELUM tenggat; dispute yang terbuka membekukan tenggat sampai admin memutuskan.\n"
 	out += "- Admin tidak bisa ambil dana escrow; admin cuma bisa menarik fee yang sudah terkumpul lewat `WithdrawFees`.\n"
 	return out
 }

@@ -25,11 +25,21 @@ Independent entry — not affiliated with or endorsed by Gno.land.
   realm needs to change for it to go live.
 - Because of that, the live escrow flow (demo listing → verify → buy →
   confirm → payout) is **not proven on Onyx yet**. It is proven
-  locally: **36/36 tests green** (`gno test`, plus clean `gno fmt` /
+  locally: **42/42 tests green** on the current code, 36/36 on the deployed v2 (`gno test`, plus clean `gno fmt` /
   `gno lint`), and Render was checked over HTTP via `gnodev` (home +
   guide, 200). We will update this section with the live transaction
   hashes once the package is enabled — we are not claiming a live
   escrow run we have not done.
+- **Audit round 2 (13 Dec 2026, code only — NOT deployed):** `r/market/`
+  now also has a 14-day escrow timeout (`ClaimEscrowTimeout`, see
+  below) and paginated browsing (`ListingsPage` / `SearchListingsPage`
+  / `ListingsByCategoryPage`, Render route `page/<n>`, 20 per page).
+  This is a **v3 candidate**: the deployed v2 package above does not
+  have either feature yet, because Gno packages are immutable — v3
+  needs a fresh path, ~1 GNOT, and another pass through the (currently
+  degraded) approver queue. 42/42 tests green locally. Until v3 is
+  deployed and enabled, v2 remains the official path and the
+  no-timeout limitation below still applies to it.
 - **v2 hardening (deployed 12 Dec 2026):** an audit pass after the v1
   deploy found that v1's `ClaimAdmin` (first caller wins) could be
   front-run the moment the package goes live. v2 hardcodes the admin
@@ -94,11 +104,22 @@ Your Gno address is your identity.
 7. **Cancel** — seller can `CancelListing(id)`, but only before anyone
    has bought it.
 
-Escrowed funds leave the realm through exactly two doors:
-`ConfirmReceipt` and `ResolveDispute`. There is no auto-release and no
-deadline — if the buyer goes silent, the funds stay held until someone
-acts. That is a deliberate v1 trade-off, and it is stated on the
-realm's own `guide` page.
+Escrowed funds leave the realm through exactly three doors in the
+current code: `ConfirmReceipt`, `ResolveDispute`, and
+`ClaimEscrowTimeout`. The timeout is **14 days from `Buy`**: if the
+buyer neither confirms nor opens a dispute within that window, anyone
+can call `ClaimEscrowTimeout(txID)` and the funds release to the
+seller (minus the 2% fee) — the caller cannot redirect them. The
+direction is deliberate: handing over a realm is off-chain (admin
+rights, repo, docs), so an automatic refund would let a buyer receive
+the handover, stay silent, and get their money back too. An open
+dispute freezes the timeout completely until the admin settles, and
+the deadline is shown on the `tx/<id>` page and in `guide`, so the
+buyer knows the window up front. The clock is block time
+(`time.Now()`), not block height — Onyx block duration is not a
+calendar promise. **The deployed v2 package predates this**: on v2
+there is still no deadline and a silent buyer locks funds until
+someone acts. The timeout ships with the v3 candidate in `r/market/`.
 
 ### Fee
 
@@ -151,14 +172,21 @@ The realm renders its own UI as Markdown — no separate frontend:
 
 | Route | What you get |
 | --- | --- |
-| *(empty)* | Home: totals + listing table (price, status, verification, seller) |
+| *(empty)* | Home page 1: totals + listing table (price, status, verification, seller), 20 per page |
+| `page/<n>` | Home page n (v3 candidate; v2 renders all listings on one page) |
 | `listing/<id>` | Detail: path, price, fee split, verification note, buy instructions, transaction history |
 | `tx/<id>` | Transaction: status, escrow amount, dispute + reviews |
 | `stats` | Listings, sold count, released volume, escrow held, fees, admin |
 | `guide` | How to sell/buy, the 2% fee, and the verification warning |
 
 Search helpers for callers: `SearchListings(keyword)`,
-`ListingsByCategory(category)`, plus getters (`GetListing`,
+`ListingsByCategory(category)`, and the paginated variants
+`ListingsPage(offset, limit)`, `SearchListingsPage(keyword, offset,
+limit)`, `ListingsByCategoryPage(category, offset, limit)` (limit
+clamped to 50, each returns the page plus `hasMore`; search/category
+scans stop once the page is filled). The unpaginated getters remain
+for compatibility but return everything — new callers should page.
+Plus getters (`GetListing`,
 `GetTransaction`, `GetDispute`, `ReviewsForTx`, `EscrowHeld`,
 `FeesCollected`, `TotalVolume`, …).
 
@@ -186,7 +214,7 @@ export GNOROOT="$HOME/.gno/gno" PATH="$HOME/.gno/bin:$PATH"
 gno fmt ./... && gno lint ./... && gno test ./...
 ```
 
-36 tests in `r/market/market_test.gno` cover: listing validation
+42 tests in `r/market/market_test.gno` cover: listing validation
 (price, empty fields, bad path), admin claim-once, verify-only-admin,
 search + category filter, fee math, buy with exact send and rejection
 of under/over/wrong-denom/no send, double-buy and cancelled-listing
@@ -199,7 +227,11 @@ Render routes, and unknown-ID getters. The v2 audit added tests for:
 admin front-running, fee overflow at maxInt64, price/input-size caps,
 address-namespace ownership, duplicate active listings, verification
 guards, one-shot dispute responses, Markdown/HTML injection in Render,
-getter copy isolation, and seller reputation.
+getter copy isolation, and seller reputation. Audit round 2 added:
+timeout set at buy, early-claim rejection (including 1 second before
+the deadline), claim exactly at the deadline by a third party paying
+the seller (not the caller), dispute freezing the timeout, and
+pagination bounds for listings/search/category/Render.
 
 Two v1.8.0 testing notes that cost us time, left here for the next
 person: `testing.SetRealm` must be called directly in the test body
@@ -218,8 +250,8 @@ gnodev local -web-listener 127.0.0.1:8899
 
 ## Layout
 
-- `r/market/market.gno` — the realm, v2 hardened (stdlib only)
-- `r/market/market_test.gno` — 36 tests
+- `r/market/market.gno` — the realm, v3 candidate: v2 hardening + escrow timeout + pagination (stdlib only)
+- `r/market/market_test.gno` — 42 tests
 - `deploy/` — the exact v1 package that was broadcast + deploy log
 - `deploy-v2/` — the exact v2 package that was broadcast + redeploy notes
 - `SECURITY.md` — audit findings, fixes, and known limitations
@@ -236,8 +268,9 @@ imports nothing beyond the standard library. It also avoids `fmt`
    verification, and a full live escrow run on the v2 path; hashes
    land in this README.
 2. Demo video (script already written, screen-only + narration).
-3. After the hackathon, if it gets used: a buyer-silence timeout so
-   escrow cannot sit forever, a multisig/DAO admin, and categories
+3. Deploy the v3 candidate (timeout + pagination) on a fresh path
+   once the approver queue is healthy, then switch the official path.
+4. After the hackathon, if it gets used: a multisig/DAO admin, and categories
    beyond the current free-form tag (normalized to lowercase;
    suggested: `defi`, `social`, `tooling`, `governance`, `game`).
 
@@ -254,6 +287,16 @@ imports nothing beyond the standard library. It also avoids `fmt`
   belong to the seller inside the realm; only address namespaces
   (`gno.land/r/g1.../...`) are enforced. Named listings rely on admin
   verification.
-- **No escrow timeout.** A silent buyer locks funds until they act or
-  a dispute is settled.
+- **No escrow timeout on the deployed v2.** A silent buyer locks funds
+  until they act or a dispute is settled. Fixed in the v3 candidate
+  (14-day `ClaimEscrowTimeout`), not yet deployed. Even with the
+  timeout, a buyer who sleeps through the whole 14 days without
+  disputing loses the escrow — that is the stated trade-off, shown in
+  `guide` before they buy.
+- **Aggregates still iterate.** Pagination bounds Render/search
+  output, but `SoldCount`, `EscrowHeld`, `SellerReputation`, and the
+  duplicate-active-listing check still scan all records. Fine at
+  hackathon scale; counters/indexes are the next step, deliberately
+  not added in the same change as the timeout (extra accounting state
+  is its own audit surface).
 - **Single admin** (see above).
