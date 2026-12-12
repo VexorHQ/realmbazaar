@@ -151,10 +151,10 @@ func TestCreateListingValid(cur realm, t *testing.T) {
 func TestCreateListingTolakHarga(cur realm, t *testing.T) {
 	resetState()
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "harga harus lebih dari 0", func() {
+	expectAbort(t, "price must be more than 0", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", "T", "D", "escrow", 0)
 	})
-	expectAbort(t, "harga harus lebih dari 0", func() {
+	expectAbort(t, "price must be more than 0", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", "T", "D", "escrow", -50)
 	})
 	if got := len(Listings()); got != 0 {
@@ -165,16 +165,16 @@ func TestCreateListingTolakHarga(cur realm, t *testing.T) {
 func TestCreateListingTolakFieldKosong(cur realm, t *testing.T) {
 	resetState()
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "judul tidak boleh kosong", func() {
+	expectAbort(t, "title must not be empty", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", "", "D", "escrow", 100)
 	})
-	expectAbort(t, "judul tidak boleh kosong", func() {
+	expectAbort(t, "title must not be empty", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", "   ", "D", "escrow", 100)
 	})
-	expectAbort(t, "deskripsi tidak boleh kosong", func() {
+	expectAbort(t, "description must not be empty", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", "T", "", "escrow", 100)
 	})
-	expectAbort(t, "path realm tidak boleh kosong", func() {
+	expectAbort(t, "realm path must not be empty", func() {
 		CreateListing(cross(cur), "", "T", "D", "escrow", 100)
 	})
 	if got := len(Listings()); got != 0 {
@@ -185,10 +185,10 @@ func TestCreateListingTolakFieldKosong(cur realm, t *testing.T) {
 func TestCreateListingTolakPathSalah(cur realm, t *testing.T) {
 	resetState()
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "harus diawali gno.land/r/", func() {
+	expectAbort(t, "must start with gno.land/r/", func() {
 		CreateListing(cross(cur), "gno.land/p/demo/escrow", "T", "D", "escrow", 100)
 	})
-	expectAbort(t, "harus diawali gno.land/r/", func() {
+	expectAbort(t, "must start with gno.land/r/", func() {
 		CreateListing(cross(cur), "https://example.com/realm", "T", "D", "escrow", 100)
 	})
 	if got := len(Listings()); got != 0 {
@@ -204,7 +204,7 @@ func TestClaimAdminSekali(cur realm, t *testing.T) {
 		t.Fatalf("Admin() = %s, maunya %s", Admin(), adminAddr)
 	}
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya admin yang ditunjuk", func() {
+	expectAbort(t, "only the designated admin", func() {
 		ClaimAdmin(cross(cur))
 	})
 	if Admin() != adminAddr {
@@ -218,14 +218,14 @@ func TestVerifyHanyaAdmin(cur realm, t *testing.T) {
 	id := makeListing(10000, cur)
 	// Belum ada admin: verify harus gagal.
 	testing.SetRealm(testing.NewUserRealm(adminAddr))
-	expectAbort(t, "admin belum diklaim", func() {
+	expectAbort(t, "admin not claimed yet", func() {
 		VerifyListing(cross(cur), id, "cek")
 	})
 	testing.SetRealm(testing.NewUserRealm(adminAddr))
 	ClaimAdmin(cross(cur))
 	// Bukan admin: gagal.
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya admin", func() {
+	expectAbort(t, "only the marketplace admin", func() {
 		VerifyListing(cross(cur), id, "cek")
 	})
 	// Admin: berhasil + catatan kesimpan.
@@ -236,7 +236,7 @@ func TestVerifyHanyaAdmin(cur realm, t *testing.T) {
 		t.Fatalf("verifikasi tidak kesimpan: %+v", l)
 	}
 	// Listing tidak ada: gagal.
-	expectAbort(t, "listing tidak ditemukan", func() {
+	expectAbort(t, "listing not found", func() {
 		VerifyListing(cross(cur), 999, "cek")
 	})
 }
@@ -338,19 +338,19 @@ func TestBuyTolakSendSalah(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
 	id := makeListing(10000, cur)
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
-	expectAbort(t, "kirim tepat 10000 ugnot", func() {
+	expectAbort(t, "send exactly 10000 ugnot", func() {
 		testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 9999}})
 		Buy(cross(cur), id)
 	})
-	expectAbort(t, "kirim tepat 10000 ugnot", func() {
+	expectAbort(t, "send exactly 10000 ugnot", func() {
 		testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 10001}})
 		Buy(cross(cur), id)
 	})
-	expectAbort(t, "kirim tepat 10000 ugnot", func() {
+	expectAbort(t, "send exactly 10000 ugnot", func() {
 		testing.SetOriginSend(chain.Coins{{Denom: "gnot", Amount: 10000}})
 		Buy(cross(cur), id)
 	})
-	expectAbort(t, "kirim tepat 10000 ugnot", func() {
+	expectAbort(t, "send exactly 10000 ugnot", func() {
 		testing.SetOriginSend(chain.Coins{})
 		Buy(cross(cur), id)
 	})
@@ -371,7 +371,7 @@ func TestBuyDuaKaliDitolak(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
 	buyListing(id, 10000, cur)
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "tidak aktif atau sudah terjual", func() {
+	expectAbort(t, "not active or already sold", func() {
 		testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 10000}})
 		Buy(cross(cur), id)
 	})
@@ -387,7 +387,7 @@ func TestBuyListingBatalDitolak(cur realm, t *testing.T) {
 	id := makeListing(10000, cur)
 	CancelListing(cross(cur), id)
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
-	expectAbort(t, "tidak aktif atau sudah terjual", func() {
+	expectAbort(t, "not active or already sold", func() {
 		testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 10000}})
 		Buy(cross(cur), id)
 	})
@@ -401,7 +401,7 @@ func TestBuyTolakBukanUserCall(cur realm, t *testing.T) {
 	// Panggil Buy dari realm kode (bukan user) — harus ditolak.
 	testing.SetRealm(testing.NewCodeRealm("gno.land/r/demo/escrow"))
 	testing.SetOriginSend(chain.Coins{{Denom: "ugnot", Amount: 10000}})
-	expectAbort(t, "hanya lewat direct user call", func() {
+	expectAbort(t, "only allowed via a direct user call", func() {
 		Buy(cross(cur), id)
 	})
 	if got := len(transactionIDs); got != 0 {
@@ -417,11 +417,11 @@ func TestConfirmHanyaBuyer(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
 	txID := buyListing(id, 10000, cur)
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "hanya pembeli", func() {
+	expectAbort(t, "only the buyer", func() {
 		ConfirmReceipt(cross(cur), txID)
 	})
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya pembeli", func() {
+	expectAbort(t, "only the buyer", func() {
 		ConfirmReceipt(cross(cur), txID)
 	})
 	if got := GetTransaction(txID).Status; got != txEscrow {
@@ -468,7 +468,7 @@ func TestConfirmDuaKaliDitolak(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
 	txID := buyListing(id, 10000, cur)
 	confirmTx(txID, cur)
-	expectAbort(t, "tidak dalam escrow", func() {
+	expectAbort(t, "not in escrow", func() {
 		ConfirmReceipt(cross(cur), txID)
 	})
 	if got := FeesCollected(); got != 200 {
@@ -483,7 +483,7 @@ func TestCancelHanyaSellerDanSebelumEscrow(cur realm, t *testing.T) {
 	id := makeListing(10000, cur)
 	// Bukan penjual: gagal.
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya penjual", func() {
+	expectAbort(t, "only the seller", func() {
 		CancelListing(cross(cur), id)
 	})
 	// Penjual: berhasil.
@@ -493,7 +493,7 @@ func TestCancelHanyaSellerDanSebelumEscrow(cur realm, t *testing.T) {
 		t.Fatalf("status habis cancel = %q, maunya cancelled", got)
 	}
 	// Cancel lagi: gagal.
-	expectAbort(t, "tidak bisa dibatalkan", func() {
+	expectAbort(t, "cannot be cancelled", func() {
 		CancelListing(cross(cur), id)
 	})
 	// Listing yang sudah terjual tidak bisa dibatalkan.
@@ -501,7 +501,7 @@ func TestCancelHanyaSellerDanSebelumEscrow(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
 	buyListing(id2, 5000, cur)
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "tidak bisa dibatalkan", func() {
+	expectAbort(t, "cannot be cancelled", func() {
 		CancelListing(cross(cur), id2)
 	})
 }
@@ -550,7 +550,7 @@ func TestReviewSesudahSelesai(cur realm, t *testing.T) {
 	}
 	// Review kedua dari pihak yang sama: gagal.
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
-	expectAbort(t, "satu review per pihak", func() {
+	expectAbort(t, "one review per party", func() {
 		AddReview(cross(cur), txID, 3, "Coba review lagi.")
 	})
 }
@@ -563,20 +563,20 @@ func TestReviewDitolak(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
 	txID := buyListing(id, 10000, cur)
 	// Transaksi masih escrow: review ditolak.
-	expectAbort(t, "hanya setelah transaksi selesai", func() {
+	expectAbort(t, "only allowed after the transaction settles", func() {
 		AddReview(cross(cur), txID, 5, "Kecepetan.")
 	})
 	confirmTx(txID, cur)
 	// Rating di luar 1-5: ditolak.
-	expectAbort(t, "rating harus 1 sampai 5", func() {
+	expectAbort(t, "rating must be between 1 and 5", func() {
 		AddReview(cross(cur), txID, 0, "Nol.")
 	})
-	expectAbort(t, "rating harus 1 sampai 5", func() {
+	expectAbort(t, "rating must be between 1 and 5", func() {
 		AddReview(cross(cur), txID, 6, "Enam.")
 	})
 	// Bukan pihak transaksi: ditolak.
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya pembeli atau penjual", func() {
+	expectAbort(t, "only the buyer or seller", func() {
 		AddReview(cross(cur), txID, 5, "Nyusup.")
 	})
 	if got := len(ReviewsForTx(txID)); got != 0 {
@@ -606,7 +606,7 @@ func TestDisputeRefund(cur realm, t *testing.T) {
 		t.Fatalf("dana dispute harus tetap ditahan, EscrowHeld() = %d", got)
 	}
 	// Konfirmasi saat dispute: ditolak, dana tetap ditahan.
-	expectAbort(t, "tidak dalam escrow", func() {
+	expectAbort(t, "not in escrow", func() {
 		ConfirmReceipt(cross(cur), txID)
 	})
 	// Penjual jawab, admin putuskan refund.
@@ -631,7 +631,7 @@ func TestDisputeRefund(cur realm, t *testing.T) {
 		t.Fatalf("fee habis refund = %d, maunya 0", got)
 	}
 	// Dispute yang sama tidak bisa diputuskan 2x.
-	expectAbort(t, "dispute sudah diputuskan", func() {
+	expectAbort(t, "dispute already resolved", func() {
 		ResolveDispute(cross(cur), did, true)
 	})
 }
@@ -676,26 +676,26 @@ func TestDisputeHanyaBuyerDanAdmin(cur realm, t *testing.T) {
 	txID := buyListing(id, 10000, cur)
 	// Penjual tidak bisa buka dispute.
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "hanya pembeli", func() {
+	expectAbort(t, "only the buyer", func() {
 		OpenDispute(cross(cur), txID, "Iseng.")
 	})
 	// Alasan kosong: ditolak.
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
-	expectAbort(t, "alasan dispute tidak boleh kosong", func() {
+	expectAbort(t, "dispute reason must not be empty", func() {
 		OpenDispute(cross(cur), txID, "   ")
 	})
 	did := OpenDispute(cross(cur), txID, "Tidak sesuai deskripsi.")
 	// Dispute kedua untuk tx yang sama: ditolak (dana sudah tidak di escrow).
-	expectAbort(t, "dispute hanya saat dana masih ditahan di escrow", func() {
+	expectAbort(t, "only be opened while funds are held in escrow", func() {
 		OpenDispute(cross(cur), txID, "Satu lagi.")
 	})
 	// Pembeli tidak bisa jawab dispute sendiri.
-	expectAbort(t, "hanya penjual", func() {
+	expectAbort(t, "only the seller", func() {
 		RespondDispute(cross(cur), did, "Jawab sendiri.")
 	})
 	// Bukan admin tidak bisa putuskan.
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya admin", func() {
+	expectAbort(t, "only the marketplace admin", func() {
 		ResolveDispute(cross(cur), did, true)
 	})
 }
@@ -716,7 +716,7 @@ func TestWithdrawFees(cur realm, t *testing.T) {
 	confirmTx(txID, cur)
 	// Bukan admin: gagal.
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya admin", func() {
+	expectAbort(t, "only the marketplace admin", func() {
 		WithdrawFees(cross(cur))
 	})
 	// Admin: tarik 200.
@@ -811,7 +811,7 @@ func TestClaimAdminHanyaDesignated(cur realm, t *testing.T) {
 	resetState()
 	// Orang asing tidak boleh nyalip jadi admin.
 	testing.SetRealm(testing.NewUserRealm(otherAddr))
-	expectAbort(t, "hanya admin yang ditunjuk", func() {
+	expectAbort(t, "only the designated admin", func() {
 		ClaimAdmin(cross(cur))
 	})
 	if Admin() != "" {
@@ -835,15 +835,15 @@ func TestFeeForTidakOverflow(t *testing.T) {
 func TestCreateListingBatasHargaDanPanjang(cur realm, t *testing.T) {
 	resetState()
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "harga melebihi batas", func() {
+	expectAbort(t, "price exceeds the maximum", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", "T", "D", "escrow", 1000000000000001)
 	})
 	longTitle := strings.Repeat("a", 121)
-	expectAbort(t, "terlalu panjang", func() {
+	expectAbort(t, "too long", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", longTitle, "D", "escrow", 100)
 	})
 	longDesc := strings.Repeat("a", 2001)
-	expectAbort(t, "terlalu panjang", func() {
+	expectAbort(t, "too long", func() {
 		CreateListing(cross(cur), "gno.land/r/demo/escrow", "T", longDesc, "escrow", 100)
 	})
 	if got := len(Listings()); got != 0 {
@@ -869,7 +869,7 @@ func TestCreateListingDuplikatAktifDitolak(cur realm, t *testing.T) {
 	resetState()
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
 	makeListing(10000, cur)
-	expectAbort(t, "sudah ada listing aktif", func() {
+	expectAbort(t, "active listing already exists", func() {
 		makeListing(10000, cur)
 	})
 	// Setelah dibatalkan, path yang sama boleh dilisting ulang.
@@ -887,13 +887,13 @@ func TestVerifyTolakNoteKosongDanListingBatal(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
 	id := makeListing(10000, cur)
 	testing.SetRealm(testing.NewUserRealm(adminAddr))
-	expectAbort(t, "catatan verifikasi tidak boleh kosong", func() {
+	expectAbort(t, "verification note must not be empty", func() {
 		VerifyListing(cross(cur), id, "   ")
 	})
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
 	CancelListing(cross(cur), id)
 	testing.SetRealm(testing.NewUserRealm(adminAddr))
-	expectAbort(t, "listing dibatalkan tidak bisa diverifikasi", func() {
+	expectAbort(t, "cancelled listing cannot be verified", func() {
 		VerifyListing(cross(cur), id, "cek ok")
 	})
 }
@@ -908,7 +908,7 @@ func TestRespondDisputeSekaliSaja(cur realm, t *testing.T) {
 	did := OpenDispute(cross(cur), txID, "Tidak sesuai.")
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
 	RespondDispute(cross(cur), did, "Jawaban pertama.")
-	expectAbort(t, "sudah dijawab", func() {
+	expectAbort(t, "already answered by the seller", func() {
 		RespondDispute(cross(cur), did, "Jawaban diganti.")
 	})
 	if got := GetDispute(did).SellerResponse; got != "Jawaban pertama." {
@@ -999,12 +999,12 @@ func TestTenggatEscrowDipasangSaatBuy(cur realm, t *testing.T) {
 		t.Fatalf("EscrowTimeoutSeconds() = %d, maunya 14 hari", got)
 	}
 	// Belum lewat tenggat: klaim ditolak, dana tetap ditahan.
-	expectAbort(t, "tenggat escrow belum lewat", func() {
+	expectAbort(t, "escrow deadline has not passed yet", func() {
 		ClaimEscrowTimeout(cross(cur), txID)
 	})
 	// Satu detik sebelum tenggat: tetap ditolak (boundary).
 	transactions[txID].DeadlineUnix = time.Now().Unix() + 1
-	expectAbort(t, "tenggat escrow belum lewat", func() {
+	expectAbort(t, "escrow deadline has not passed yet", func() {
 		ClaimEscrowTimeout(cross(cur), txID)
 	})
 	if got := EscrowHeld(); got != 10000 {
@@ -1042,11 +1042,11 @@ func TestKlaimTenggatCairKeSeller(cur realm, t *testing.T) {
 		t.Fatalf("totalVolume habis klaim tenggat = %d, maunya 10000", got)
 	}
 	// Klaim kedua + konfirmasi pembeli sesudahnya: ditolak.
-	expectAbort(t, "tidak dalam escrow", func() {
+	expectAbort(t, "not in escrow", func() {
 		ClaimEscrowTimeout(cross(cur), txID)
 	})
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
-	expectAbort(t, "tidak dalam escrow", func() {
+	expectAbort(t, "not in escrow", func() {
 		ConfirmReceipt(cross(cur), txID)
 	})
 }
@@ -1062,7 +1062,7 @@ func TestDisputeMembekukanTenggat(cur realm, t *testing.T) {
 	// Tenggat lewat pun, dispute terbuka memblokir klaim tenggat.
 	transactions[txID].DeadlineUnix = 1
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "tidak dalam escrow", func() {
+	expectAbort(t, "not in escrow", func() {
 		ClaimEscrowTimeout(cross(cur), txID)
 	})
 	if got := EscrowHeld(); got != 10000 {

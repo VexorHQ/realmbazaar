@@ -200,13 +200,13 @@ func Admin() address {
 // jadi admin, termasuk di blok pertama package live.
 func ClaimAdmin(cur realm) {
 	if !cur.Previous().IsUserCall() {
-		panic("ClaimAdmin hanya lewat direct user call")
+		panic("ClaimAdmin is only allowed via a direct user call")
 	}
 	if cur.Previous().Address() != designatedAdmin {
-		panic("hanya admin yang ditunjuk yang boleh klaim")
+		panic("only the designated admin may claim admin")
 	}
 	if adminClaimed {
-		panic("admin sudah diklaim")
+		panic("admin already claimed")
 	}
 	admin = designatedAdmin
 	adminClaimed = true
@@ -215,10 +215,10 @@ func ClaimAdmin(cur realm) {
 // mustAdmin — panik kalau pemanggil bukan admin.
 func mustAdmin(cur realm) {
 	if !adminClaimed {
-		panic("admin belum diklaim")
+		panic("admin not claimed yet")
 	}
 	if cur.Previous().Address() != admin {
-		panic("hanya admin marketplace yang boleh")
+		panic("only the marketplace admin may do this")
 	}
 }
 
@@ -226,7 +226,7 @@ func mustAdmin(cur realm) {
 func mustListing(id int) *Listing {
 	l, ok := listings[id]
 	if !ok || l == nil {
-		panic("listing tidak ditemukan")
+		panic("listing not found")
 	}
 	return l
 }
@@ -235,7 +235,7 @@ func mustListing(id int) *Listing {
 func mustTx(id int) *Transaction {
 	tx, ok := transactions[id]
 	if !ok || tx == nil {
-		panic("transaksi tidak ditemukan")
+		panic("transaction not found")
 	}
 	return tx
 }
@@ -244,7 +244,7 @@ func mustTx(id int) *Transaction {
 func mustDispute(id int) *Dispute {
 	d, ok := disputes[id]
 	if !ok || d == nil {
-		panic("dispute tidak ditemukan")
+		panic("dispute not found")
 	}
 	return d
 }
@@ -254,26 +254,26 @@ func mustDispute(id int) *Dispute {
 // path harus realm Gno (gno.land/r/...).
 func CreateListing(cur realm, realmPath, title, description, category string, priceUgnot int64) int {
 	if priceUgnot <= 0 {
-		panic("harga harus lebih dari 0 ugnot")
+		panic("price must be more than 0 ugnot")
 	}
 	if priceUgnot > maxPriceUgnot {
-		panic("harga melebihi batas maksimum")
+		panic("price exceeds the maximum limit")
 	}
 	if len(title) > maxTitleLen || len(description) > maxDescLen ||
 		len(category) > maxCategoryLen || len(realmPath) > maxPathLen {
-		panic("input listing terlalu panjang")
+		panic("listing input too long")
 	}
 	if strings.TrimSpace(title) == "" {
-		panic("judul tidak boleh kosong")
+		panic("title must not be empty")
 	}
 	if strings.TrimSpace(description) == "" {
-		panic("deskripsi tidak boleh kosong")
+		panic("description must not be empty")
 	}
 	if strings.TrimSpace(realmPath) == "" {
-		panic("path realm tidak boleh kosong")
+		panic("realm path must not be empty")
 	}
 	if !strings.HasPrefix(realmPath, "gno.land/r/") {
-		panic("path realm harus diawali gno.land/r/")
+		panic("realm path must start with gno.land/r/")
 	}
 	seller := cur.Previous().Address()
 	// Namespace alamat (gno.land/r/g1.../...) hanya boleh dilisting
@@ -281,13 +281,13 @@ func CreateListing(cur realm, realmPath, title, description, category string, pr
 	// Namespace nama (gno.land/r/demo/...) tidak bisa dibuktikan
 	// kepemilikannya di dalam realm; itu tugas verifikasi admin.
 	if ns := realmNamespace(realmPath); isAddressLike(ns) && address(ns) != seller {
-		panic("namespace alamat realm bukan milik penjual")
+		panic("realm address namespace does not belong to the seller")
 	}
 	// Satu path hanya boleh punya satu listing aktif — cegah realm
 	// yang sama dijual dua kali bersamaan.
 	for _, id := range listingIDs {
 		if listings[id].RealmPath == realmPath && listings[id].Status == listingActive {
-			panic("sudah ada listing aktif untuk path realm ini")
+			panic("an active listing already exists for this realm path")
 		}
 	}
 	nextListingID++
@@ -597,13 +597,13 @@ func VerifyListing(cur realm, id int, note string) {
 	// Aktif atau terjual (verifikasi sesudah beli masih berguna buat
 	// pembeli sebelum konfirmasi); dibatalkan tidak.
 	if l.Status == listingCancelled {
-		panic("listing dibatalkan tidak bisa diverifikasi")
+		panic("a cancelled listing cannot be verified")
 	}
 	if strings.TrimSpace(note) == "" {
-		panic("catatan verifikasi tidak boleh kosong")
+		panic("verification note must not be empty")
 	}
 	if len(note) > maxNoteLen {
-		panic("catatan verifikasi terlalu panjang")
+		panic("verification note too long")
 	}
 	l.Verified = true
 	l.VerifyNote = note
@@ -615,19 +615,19 @@ func VerifyListing(cur realm, id int, note string) {
 // — kalau lewat realm lain, OriginSend-nya tidak bisa dipercaya.
 func Buy(cur realm, listingID int) int {
 	if !cur.Previous().IsUserCall() {
-		panic("Buy hanya lewat direct user call")
+		panic("Buy is only allowed via a direct user call")
 	}
 	l := mustListing(listingID)
 	if l.Status != listingActive {
-		panic("listing tidak aktif atau sudah terjual")
+		panic("listing is not active or already sold")
 	}
 	buyer := cur.Previous().Address()
 	if buyer == l.Seller {
-		panic("penjual tidak bisa membeli listing sendiri")
+		panic("seller cannot buy their own listing")
 	}
 	sent := unsafe.OriginSend()
 	if len(sent) != 1 || sent[0].Denom != "ugnot" || sent[0].Amount != l.PriceUgnot {
-		panic("kirim tepat " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot")
+		panic("send exactly " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot")
 	}
 	nextTxID++
 	id := nextTxID
@@ -661,10 +661,10 @@ func payOut(cur realm, to address, amount int64) {
 func ConfirmReceipt(cur realm, txID int) {
 	tx := mustTx(txID)
 	if tx.Status != txEscrow {
-		panic("transaksi tidak dalam escrow (sudah selesai atau dispute)")
+		panic("transaction is not in escrow (already settled or disputed)")
 	}
 	if cur.Previous().Address() != tx.Buyer {
-		panic("hanya pembeli transaksi ini yang bisa konfirmasi")
+		panic("only the buyer of this transaction can confirm receipt")
 	}
 	// Ubah state dulu, baru transfer.
 	tx.Status = txReleased
@@ -691,10 +691,10 @@ func EscrowTimeoutSeconds() int64 {
 func ClaimEscrowTimeout(cur realm, txID int) {
 	tx := mustTx(txID)
 	if tx.Status != txEscrow {
-		panic("transaksi tidak dalam escrow (sudah selesai atau dispute)")
+		panic("transaction is not in escrow (already settled or disputed)")
 	}
 	if time.Now().Unix() < tx.DeadlineUnix {
-		panic("tenggat escrow belum lewat")
+		panic("escrow deadline has not passed yet")
 	}
 	// Ubah state dulu, baru transfer (CEI, sama seperti ConfirmReceipt).
 	tx.Status = txReleased
@@ -709,10 +709,10 @@ func ClaimEscrowTimeout(cur realm, txID int) {
 func CancelListing(cur realm, id int) {
 	l := mustListing(id)
 	if cur.Previous().Address() != l.Seller {
-		panic("hanya penjual listing ini yang bisa membatalkan")
+		panic("only the seller of this listing can cancel it")
 	}
 	if l.Status != listingActive {
-		panic("listing sudah terjual atau dibatalkan, tidak bisa dibatalkan")
+		panic("listing already sold or cancelled, cannot be cancelled")
 	}
 	l.Status = listingCancelled
 }
@@ -735,22 +735,22 @@ func WithdrawFees(cur realm) int64 {
 func AddReview(cur realm, txID int, rating int, comment string) int {
 	tx := mustTx(txID)
 	if tx.Status != txReleased && tx.Status != txRefunded {
-		panic("review hanya setelah transaksi selesai (cair atau refund)")
+		panic("reviews are only allowed after the transaction settles (released or refunded)")
 	}
 	reviewer := cur.Previous().Address()
 	if reviewer != tx.Buyer && reviewer != tx.Seller {
-		panic("hanya pembeli atau penjual transaksi ini yang bisa review")
+		panic("only the buyer or seller of this transaction can leave a review")
 	}
 	if rating < 1 || rating > 5 {
-		panic("rating harus 1 sampai 5")
+		panic("rating must be between 1 and 5")
 	}
 	if len(comment) > maxCommentLen {
-		panic("komentar review terlalu panjang")
+		panic("review comment too long")
 	}
 	for _, id := range reviewIDs {
 		r := reviews[id]
 		if r.TransactionID == txID && r.Reviewer == reviewer {
-			panic("satu review per pihak per transaksi")
+			panic("one review per party per transaction")
 		}
 	}
 	nextReviewID++
@@ -772,16 +772,16 @@ func AddReview(cur realm, txID int, rating int, comment string) int {
 func OpenDispute(cur realm, txID int, reason string) int {
 	tx := mustTx(txID)
 	if tx.Status != txEscrow {
-		panic("dispute hanya saat dana masih ditahan di escrow")
+		panic("a dispute can only be opened while funds are held in escrow")
 	}
 	if cur.Previous().Address() != tx.Buyer {
-		panic("hanya pembeli transaksi ini yang bisa buka dispute")
+		panic("only the buyer of this transaction can open a dispute")
 	}
 	if strings.TrimSpace(reason) == "" {
-		panic("alasan dispute tidak boleh kosong")
+		panic("dispute reason must not be empty")
 	}
 	if len(reason) > maxDisputeLen {
-		panic("alasan dispute terlalu panjang")
+		panic("dispute reason too long")
 	}
 	// Satu dispute terbuka per transaksi sudah dijamin cek status di
 	// atas: selama dispute terbuka, tx berstatus disputed, bukan escrow.
@@ -803,20 +803,20 @@ func OpenDispute(cur realm, txID int, reason string) int {
 func RespondDispute(cur realm, disputeID int, response string) {
 	d := mustDispute(disputeID)
 	if d.Status != disputeOpen {
-		panic("dispute sudah diputuskan")
+		panic("dispute already resolved")
 	}
 	tx := mustTx(d.TransactionID)
 	if cur.Previous().Address() != tx.Seller {
-		panic("hanya penjual transaksi ini yang bisa menjawab dispute")
+		panic("only the seller of this transaction can respond to the dispute")
 	}
 	if strings.TrimSpace(response) == "" {
-		panic("jawaban dispute tidak boleh kosong")
+		panic("dispute response must not be empty")
 	}
 	if len(response) > maxDisputeLen {
-		panic("jawaban dispute terlalu panjang")
+		panic("dispute response too long")
 	}
 	if d.SellerResponse != "" {
-		panic("dispute sudah dijawab penjual")
+		panic("dispute already answered by the seller")
 	}
 	d.SellerResponse = response
 }
@@ -828,11 +828,11 @@ func ResolveDispute(cur realm, disputeID int, refundBuyer bool) {
 	mustAdmin(cur)
 	d := mustDispute(disputeID)
 	if d.Status != disputeOpen {
-		panic("dispute sudah diputuskan")
+		panic("dispute already resolved")
 	}
 	tx := mustTx(d.TransactionID)
 	if tx.Status != txDisputed {
-		panic("transaksi tidak dalam status dispute")
+		panic("transaction is not in disputed status")
 	}
 	// Putuskan dulu, baru transfer.
 	d.Status = disputeResolved
