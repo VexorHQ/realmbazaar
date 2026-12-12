@@ -7,10 +7,11 @@ are in the v2 code (`r/market/`), redeployed the same day as
 Both packages are still `inert` (approver service degraded); v1 in
 `deploy/` is superseded and should not be used.
 
-Audit round 2 (13 Dec 2026) changed `r/market/` only — **not
-deployed**. It is a v3 candidate; everything below marked "v3
-candidate" does not protect the live v2 path until v3 is deployed on
-a fresh path and enabled by the approver.
+Audit round 2 (13 Dec 2026) shipped as v3:
+`gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market`
+(TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`, height 1810989).
+v3 is also `inert` in the approver queue; v2 remains the official
+path until v3 is enabled.
 
 ## Fixed in v2
 
@@ -36,7 +37,7 @@ Reviews are proof-of-transaction only (buyer/seller of a settled tx,
 one each). `SellerReputation` counts buyer ratings only, so a seller
 cannot inflate their own score.
 
-## Fixed in v3 candidate (not deployed)
+## Fixed in v3 (deployed 13 Dec 2026, inert in approver queue)
 
 | Severity | Finding | Fix |
 | --- | --- | --- |
@@ -66,11 +67,11 @@ protection.
 - Named namespaces cannot be ownership-proven in-realm; they rely on
   admin verification.
 - No escrow timeout **on deployed v2**: a silent buyer locks funds
-  until they act. Fixed in the v3 candidate above, pending redeploy.
+  until they act. Fixed in v3 above, deployed and pending approver enable.
 - Single admin (verify/dispute/fees). Multisig/DAO admin is the
   post-hackathon step; rent-to-own/trial was rejected as scope creep
   with no enforcement mechanism for "returning" a realm.
-- Pagination bounds Render/search output (v3 candidate), but
+- Pagination bounds Render/search output (v3), but
   `SoldCount`/`EscrowHeld`/`SellerReputation`/duplicate-listing check
   still iterate all records, and deep search pages still scan from the
   start (no index). Fine at hackathon scale; counters/indexes next,

@@ -6,7 +6,7 @@ payment held in escrow inside the realm until the buyer confirms.
 Built for the Gnome Tavern Hackathon 2026 (DoraHacks × Gno.land).
 Independent entry — not affiliated with or endorsed by Gno.land.
 
-## Status (12 Dec 2026)
+## Status (13 Dec 2026)
 
 - Deployed to the Onyx testnet (`onyx-1`). The official path is v2:
   - Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar2/market`
@@ -30,16 +30,16 @@ Independent entry — not affiliated with or endorsed by Gno.land.
   guide, 200). We will update this section with the live transaction
   hashes once the package is enabled — we are not claiming a live
   escrow run we have not done.
-- **Audit round 2 (13 Dec 2026, code only — NOT deployed):** `r/market/`
-  now also has a 14-day escrow timeout (`ClaimEscrowTimeout`, see
-  below) and paginated browsing (`ListingsPage` / `SearchListingsPage`
-  / `ListingsByCategoryPage`, Render route `page/<n>`, 20 per page).
-  This is a **v3 candidate**: the deployed v2 package above does not
-  have either feature yet, because Gno packages are immutable — v3
-  needs a fresh path, ~1 GNOT, and another pass through the (currently
-  degraded) approver queue. 42/42 tests green locally. Until v3 is
-  deployed and enabled, v2 remains the official path and the
-  no-timeout limitation below still applies to it.
+- **v3 deployed (13 Dec 2026):** audit round 2 added a 14-day escrow
+  timeout (`ClaimEscrowTimeout`, see below) and paginated browsing
+  (`ListingsPage` / `SearchListingsPage` / `ListingsByCategoryPage`,
+  Render route `page/<n>`, 20 per page). Broadcast as v3:
+  `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market`,
+  TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`, height 1810989,
+  gas used 51,984,423, 42/42 tests green. v3 is also `inert` in the
+  same approver queue. **v2 remains the official submission path
+  until v3 is enabled**; the no-timeout limitation below still
+  applies to v2.
 - **v2 hardening (deployed 12 Dec 2026):** an audit pass after the v1
   deploy found that v1's `ClaimAdmin` (first caller wins) could be
   front-run the moment the package goes live. v2 hardcodes the admin
@@ -119,7 +119,7 @@ buyer knows the window up front. The clock is block time
 (`time.Now()`), not block height — Onyx block duration is not a
 calendar promise. **The deployed v2 package predates this**: on v2
 there is still no deadline and a silent buyer locks funds until
-someone acts. The timeout ships with the v3 candidate in `r/market/`.
+someone acts. The timeout ships in v3 (`realmbazaar3/market`, deployed 13 Dec, inert in the approver queue).
 
 ### Fee
 
@@ -173,7 +173,7 @@ The realm renders its own UI as Markdown — no separate frontend:
 | Route | What you get |
 | --- | --- |
 | *(empty)* | Home page 1: totals + listing table (price, status, verification, seller), 20 per page |
-| `page/<n>` | Home page n (v3 candidate; v2 renders all listings on one page) |
+| `page/<n>` | Home page n (v3; v2 renders all listings on one page) |
 | `listing/<id>` | Detail: path, price, fee split, verification note, buy instructions, transaction history |
 | `tx/<id>` | Transaction: status, escrow amount, dispute + reviews |
 | `stats` | Listings, sold count, released volume, escrow held, fees, admin |
@@ -250,7 +250,7 @@ gnodev local -web-listener 127.0.0.1:8899
 
 ## Layout
 
-- `r/market/market.gno` — the realm, v3 candidate: v2 hardening + escrow timeout + pagination (stdlib only)
+- `r/market/market.gno` — the realm, v3: v2 hardening + escrow timeout + pagination (stdlib only)
 - `r/market/market_test.gno` — 42 tests
 - `deploy/` — the exact v1 package that was broadcast + deploy log
 - `deploy-v2/` — the exact v2 package that was broadcast + redeploy notes
@@ -268,7 +268,7 @@ imports nothing beyond the standard library. It also avoids `fmt`
    verification, and a full live escrow run on the v2 path; hashes
    land in this README.
 2. Demo video (script already written, screen-only + narration).
-3. Deploy the v3 candidate (timeout + pagination) on a fresh path
+3. ~~Deploy the v3 candidate~~ Done 13 Dec (`realmbazaar3/market`, TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`); switch the official path to v3 once it is enabled
    once the approver queue is healthy, then switch the official path.
 4. After the hackathon, if it gets used: a multisig/DAO admin, and categories
    beyond the current free-form tag (normalized to lowercase;
@@ -288,8 +288,9 @@ imports nothing beyond the standard library. It also avoids `fmt`
   (`gno.land/r/g1.../...`) are enforced. Named listings rely on admin
   verification.
 - **No escrow timeout on the deployed v2.** A silent buyer locks funds
-  until they act or a dispute is settled. Fixed in the v3 candidate
-  (14-day `ClaimEscrowTimeout`), not yet deployed. Even with the
+  until they act or a dispute is settled. Fixed in v3
+  (14-day `ClaimEscrowTimeout`), deployed 13 Dec and inert in the
+  approver queue. Even with the
   timeout, a buyer who sleeps through the whole 14 days without
   disputing loses the escrow — that is the stated trade-off, shown in
   `guide` before they buy.
