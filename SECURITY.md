@@ -1,0 +1,47 @@
+# Security notes — RealmBazaar
+
+Audit pass on 12 Dec 2026, after the v1 deploy to Onyx. Fixes below
+are in the v2 code (`r/market/`), redeployed the same day as
+`gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar2/market`
+(TX `Xz1f70WtDKvcjn9fEGU4eh8OjqFxRBv6p8ReEUXJoyM=`, height 1810019).
+Both packages are still `inert` (approver service degraded); v1 in
+`deploy/` is superseded and should not be used.
+
+## Fixed in v2
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| High | `ClaimAdmin` first-caller-wins: anyone could claim admin in the first block after the package goes live, then mis-settle disputes and pull fees. Init runs in the approver's tx, so caller-capture at init would hand admin to the approver instead. | Admin hardcoded as deployer literal (`designatedAdmin`), set at init; `ClaimAdmin` rejects everyone else. |
+| Medium | Anyone could list a realm in someone else's address namespace and sell it. | Address-namespace paths (`gno.land/r/g1.../...`) only listable by that address. |
+| Medium | Same realm path could be listed active twice and sold twice. | One active listing per path. |
+| Medium | User text reached Render Markdown nearly raw (only `\|`/newline escaped): phishing links/images, HTML, fake "verified" headings. | Full Markdown/HTML escaping for all user fields, description included. |
+| Medium | Getters returned pointers into realm state; an importing realm could mutate listing/tx status. | Getters return copies. |
+| Low | `FeeFor` overflowed int64 at extreme prices (`price*2`). | `price/50`, plus a max-price cap. |
+| Low | Unbounded title/description/comment/dispute text: state bloat, heavy Render. | Length caps on every user input. |
+| Low | Verify accepted empty notes and cancelled listings; dispute response could be overwritten repeatedly. | Guards: note required, cancelled not verifiable, one seller response. |
+
+Escrow core checked and left as-is: exact-send buy, sold flag flips
+before any payout, buyer-only confirm, CEI ordering in
+`ConfirmReceipt`/`ResolveDispute`/`WithdrawFees`, admin cannot reach
+escrowed funds (fee balance only), double-buy/double-confirm/
+double-resolve all rejected by status checks. 36/36 tests green,
+including one regression test per fix above.
+
+Reviews are proof-of-transaction only (buyer/seller of a settled tx,
+one each). `SellerReputation` counts buyer ratings only, so a seller
+cannot inflate their own score.
+
+## Known limitations (not fixed)
+
+- Ownership/control transfer of the sold realm is an off-chain
+  agreement; the realm escrows payment and polices it via disputes.
+  A GRC-721 wrapper was rejected: wrapping a path does not move
+  control of the realm at that path.
+- Named namespaces cannot be ownership-proven in-realm; they rely on
+  admin verification.
+- No escrow timeout: a silent buyer locks funds until they act.
+- Single admin (verify/dispute/fees). Multisig/DAO admin is the
+  post-hackathon step; rent-to-own/trial was rejected as scope creep
+  with no enforcement mechanism for "returning" a realm.
+- Search/render iterate all listings; fine at hackathon scale, would
+  need pagination before real volume.

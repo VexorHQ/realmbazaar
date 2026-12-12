@@ -1,0 +1,20 @@
+# build / cache
+*.test
+*.out
+gnodev-data/
+.gno/
+
+# editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# kunci — JANGAN PERNAH commit
+*.key
+*.armor
+gnokey/
+
+# deploy artifacts lokal
+deployer.address
+*.signed.json
