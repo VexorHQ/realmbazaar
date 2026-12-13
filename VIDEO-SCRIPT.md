@@ -88,3 +88,11 @@ Yang TIDAK boleh diklaim di video:
 - Escrow live "sudah terbukti" sebelum run Onyx sungguhan terekam.
 - Verifikasi otomatis / jaminan keamanan realm.
 - Angka pengguna/volume organik — listing demo adalah demo, sebut demo.
+
+## Update 13 Des 2026 — video v4 sudah publik
+Naskah di atas adalah rencana awal. Video final v4 (62 dtk, UI Inggris
+penuh, rekaman gnoweb lokal, overlay FUNDS LOCKED/RELEASED, caption
+jujur local demo chain) sudah terupload publik:
+https://youtu.be/bHLVi-gFOAA — narasi menyebut 42 tests sesuai rekaman;
+kandidat 43 test belum ter-deploy. Rekam ulang hanya bila package
+Onyx/mainnet live dan escrow terbukti on-chain sebelum 18 Des.

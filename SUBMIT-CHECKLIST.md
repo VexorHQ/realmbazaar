@@ -54,3 +54,15 @@ ketahuan saat form dibuka di browser login.
       sebelum submit.
 - [ ] Buka form DoraHacks di browser login, catat field wajib persis,
       baru submit. Target 17 Des, deadline 18 Des 08:00 WIB.
+
+## Update 13 Des 2026 — SUBMITTED
+- [x] Screening submitted dini hari 13 Des: Build 54285 Under Review,
+      video v4 publik https://youtu.be/bHLVi-gFOAA (demo local chain,
+      jujur soal package inert). Thumbnail kustom menunggu verifikasi
+      telepon Junes.
+- [x] Kandidat Inggris 43/43 test ter-push (f887f75 + 46f1d26),
+      belum ter-deploy; versi inilah yang ke mainnet.
+- [ ] v2/v3 Onyx masih inert (cek segar 13 Des ~15:46 WIB via Hazen).
+- [ ] Screening batch GNOT: cutoff 16 Des 08:00, kirim 20:00 WIB.
+      Begitu GNOT masuk + ACC Junes: jalankan MAINNET-RUNBOOK.md,
+      update Build sebelum deadline 18 Des 08:00 WIB.
