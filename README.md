@@ -6,43 +6,45 @@ payment held in escrow inside the realm until the buyer confirms.
 Built for the Gnome Tavern Hackathon 2026 (DoraHacks × Gno.land).
 Independent entry — not affiliated with or endorsed by Gno.land.
 
-## Status (13 Dec 2026)
+## Status (14 Dec 2026) — LIVE on Onyx, escrow proven end-to-end
 
-- Deployed to the Onyx testnet (`onyx-1`). The official path is v2:
-  - Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar2/market`
-  - Deploy (addpkg) TX hash: `Xz1f70WtDKvcjn9fEGU4eh8OjqFxRBv6p8ReEUXJoyM=`, height 1810019
-  - Deployer: `g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h`
-  - Web: https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar2/market
-- The first deploy (v1, `realmbazaar/market`, TX
-  `ofy3goIm6G3g7NlFWTob0KlmZOOKXvO33D9vTBNUzpY=`, height 1807603) is
-  superseded and should not be used: its first-caller `ClaimAdmin`
-  could be front-run the moment the package goes live (see below).
-  It stays on-chain inert and cannot be removed; v2 replaces it.
-- The package is currently **`inert`** — "waiting for a package approver
-  to enable it" (`vm/qpkgmeta_json`). The gpas approver service was
-  degraded when we deployed, so the realm cannot be called or rendered
-  yet. This is an infrastructure wait, not a code change: nothing in the
-  realm needs to change for it to go live.
-- Because of that, the live escrow flow (demo listing → verify → buy →
-  confirm → payout) is **not proven on Onyx yet**. It is proven
-  locally: **43/43 tests green** on the next-version candidate in
-  `r/market/` (see below), 42/42 on the deployed v3 code, 36/36 on
-  the deployed v2 (`gno test`, plus clean `gno fmt` / `gno lint`),
-  and Render was checked over HTTP via `gnodev` (home, guide, stats,
-  and the candidate `user/<address>` view, all 200). We will update
-  this section with the live transaction
-  hashes once the package is enabled — we are not claiming a live
-  escrow run we have not done.
-- **v3 deployed (13 Dec 2026):** audit round 2 added a 14-day escrow
+- **Official path is v3, now `live`** (`vm/qpkgmeta_json` status
+  `live`, checked 14 Dec 2026 via the Hazen Onyx RPC; v2 is live too):
+  - Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market`
+  - Deploy (addpkg) TX hash: `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`, height 1810989
+  - Deployer / admin: `g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h`
+  - Web: https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market
+  - v2 (`realmbazaar2/market`, TX `Xz1f70WtDKvcjn9fEGU4eh8OjqFxRBv6p8ReEUXJoyM=`,
+    height 1810019) is also live and is the realm sold in the demo
+    listing below; it predates the 14-day escrow timeout, so v3 is
+    the path to use. The first deploy (v1, `realmbazaar/market`, TX
+    `ofy3goIm6G3g7NlFWTob0KlmZOOKXvO33D9vTBNUzpY=`, height 1807603) is
+    superseded and should not be used: its first-caller `ClaimAdmin`
+    could be front-run the moment the package goes live (see below).
+- **Live escrow run on v3 (14 Dec 2026), price 10,000,000 ugnot:**
+  1. `CreateListing` (listing 1, the live v2 realm) — TX
+     `PAgI+k2IfpIHdwTFaxvhjzRFJQVEsT4M9RP6pQaOdgk=`, height 1839418.
+  2. `VerifyListing` by the admin — listing 1 shows verified with the
+     admin note on-chain (`listing/1` render).
+  3. Buyer `g1zmhwr8rvn7jnsa8ttvst5fqfnvk64hxk3agl2t` (funded with
+     15,000,000 ugnot by the deployer, TX
+     `R75yssW3r58xhs1473d42WO+LV6G14tCQTuF+/YAkoE=`, height 1839445)
+     called `Buy` sending exactly 10,000,000 ugnot — TX
+     `OdqqHXSKcrdaTmOfn1Su3ulOqaGbGgdgAWLcSlAGVxk=`, height 1839449.
+     Escrow held in the realm: `EscrowHeld()` = 10,000,000, realm
+     balance 10,000,000 ugnot.
+  4. Buyer called `ConfirmReceipt` — TX
+     `Fk5rMWK1t/LmE6m3kCoJTA287m0Ax7Vaad6ynaTrZk4=`, height 1839455.
+     Payout event: realm → seller **9,800,000 ugnot** (price minus the
+     2% fee). Seller balance 551,171,400 → 560,971,400 ugnot
+     (+9,800,000 exactly); realm retains the 200,000 ugnot fee;
+     `stats` shows volume 10,000,000, escrow held 0, fees collected
+     200,000. This is a demo between the deployer's own seller and
+     buyer wallets, not a third-party sale.
+- **v3 (deployed 13 Dec 2026):** audit round 2 added a 14-day escrow
   timeout (`ClaimEscrowTimeout`, see below) and paginated browsing
   (`ListingsPage` / `SearchListingsPage` / `ListingsByCategoryPage`,
-  Render route `page/<n>`, 20 per page). Broadcast as v3:
-  `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market`,
-  TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`, height 1810989,
-  gas used 51,984,423, 42/42 tests green. v3 is also `inert` in the
-  same approver queue. **v2 remains the official submission path
-  until v3 is enabled**; the no-timeout limitation below still
-  applies to v2.
+  Render route `page/<n>`, 20 per page), 42/42 tests green.
 - **Next-version candidate (not deployed):** `r/market/` now carries
   fully English Render strings (home/listing/tx/stats/guide, status
   and verification labels, Render error pages; the verified mark
@@ -52,8 +54,7 @@ Independent entry — not affiliated with or endorsed by Gno.land.
   logic, fee, or numbers changed. **43/43 tests green** locally, and
   Render was verified over HTTP via `gnodev`. This candidate is
   **not** the official path: it needs a redeploy and the maintainer's
-  approval before it replaces anything — v2 remains the official
-  submission path and v3 stays in the approver queue, both `inert`.
+  approval before it replaces anything — v3 above is official.
   One honest leftover: transaction panic messages are still in
   Indonesian in this candidate; translating them is a separate
   string-only change.
@@ -162,7 +163,7 @@ buyer knows the window up front. The clock is block time
 (`time.Now()`), not block height — Onyx block duration is not a
 calendar promise. **The deployed v2 package predates this**: on v2
 there is still no deadline and a silent buyer locks funds until
-someone acts. The timeout ships in v3 (`realmbazaar3/market`, deployed 13 Dec, inert in the approver queue).
+someone acts. The timeout ships in v3 (`realmbazaar3/market`, deployed 13 Dec, live since 14 Dec) — the official path.
 
 ### Fee
 
@@ -240,7 +241,7 @@ With `gnokey` against Onyx (once the package is live), the shape is:
 
 ```sh
 gnokey maketx call \
-  -pkgpath "gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar2/market" \
+  -pkgpath "gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market" \
   -func "CreateListing" \
   -args "gno.land/r/<you>/<your-realm>" -args "My realm" \
   -args "What it does" -args "tools" -args "10000" \
@@ -369,11 +370,14 @@ imports nothing beyond the standard library. It also avoids `fmt`
 
 ## What's next
 
-1. When the approver recovers and v2 goes live: demo listing,
-   verification, and a full live escrow run on the v2 path; hashes
-   land in this README.
+1. ~~When the approver recovers: demo listing, verification, and a
+   full live escrow run~~ Done 14 Dec 2026 on v3 — see Status.
 2. Demo video (script already written, screen-only + narration).
-3. ~~Deploy the v3 candidate~~ Done 13 Dec (`realmbazaar3/market`, TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`); switch the official path to v3 once the approver queue is healthy and it is enabled. The English-Render candidate in `r/market/` likewise needs a redeploy and the maintainer's approval before it can become an official path; until then v2 is official and v3 remains `inert`.
+3. ~~Deploy the v3 candidate and switch the official path to v3~~
+   Done: deployed 13 Dec, live 14 Dec, official path is v3. The
+   English-Render candidate in `r/market/` still needs a redeploy
+   and the maintainer's approval before it can become an official
+   path.
 4. **Multisig/DAO dispute admin** — the mitigation for today's
    single hardcoded admin, in two steps. First, point the admin at
    an m-of-n multisig realm: the same three functions
@@ -406,10 +410,9 @@ imports nothing beyond the standard library. It also avoids `fmt`
   belong to the seller inside the realm; only address namespaces
   (`gno.land/r/g1.../...`) are enforced. Named listings rely on admin
   verification.
-- **No escrow timeout on the deployed v2.** A silent buyer locks funds
+- **No escrow timeout on v2.** A silent buyer locks funds
   until they act or a dispute is settled. Fixed in v3
-  (14-day `ClaimEscrowTimeout`), deployed 13 Dec and inert in the
-  approver queue. Even with the
+  (14-day `ClaimEscrowTimeout`), live since 14 Dec — use v3. Even with the
   timeout, a buyer who sleeps through the whole 14 days without
   disputing loses the escrow — that is the stated trade-off, shown in
   `guide` before they buy.

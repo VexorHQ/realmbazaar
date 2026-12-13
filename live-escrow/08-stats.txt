@@ -1,0 +1,13 @@
+height: 0
+data: # Statistik RealmBazaar
+
+- Total listing: 1
+- Terjual: 1
+- Volume cair: 10000000 ugnot
+- Dana ditahan escrow: 0 ugnot
+- Fee terkumpul: 200000 ugnot (2% per transaksi cair)
+- Total transaksi: 1
+- Total review: 0
+- Total dispute: 0
+- Admin: g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h
+

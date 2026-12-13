@@ -1,0 +1,8 @@
+Enter password.
+--= Error =--
+Data: RPC error -32603 - Internal error: error on broadcastTxCommit: Tx already exists in cache
+Msg Traces:
+    0  /__w/gno/gno/tm2/pkg/crypto/keys/client/broadcast.go:174 - broadcasting bytes
+    1  /__w/gno/gno/tm2/pkg/crypto/keys/client/maketx.go:352 - broadcast tx
+--= /Error =--
+
