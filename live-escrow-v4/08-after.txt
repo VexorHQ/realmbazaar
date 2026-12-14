@@ -1,0 +1,43 @@
+height: 0
+data: "547691600ugnot"
+height: 0
+data: # RealmBazaar statistics
+
+- Total listings: 1
+- Sold: 1
+- Released volume: 10000000 ugnot
+- Held in escrow: 0 ugnot
+- Fees awaiting withdrawal: 200000 ugnot (2% per released transaction)
+- Total fees collected: 200000 ugnot
+- Total transactions: 1
+- Total reviews: 0
+- Total disputes: 0
+- Admin: g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h
+
+height: 0
+data: # RealmBazaar v3 escrow marketplace
+
+- Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market`
+- Seller: g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h
+- Seller reputation: 1 released, 0 refunded
+- Category: marketplace
+- Price: 10000000 ugnot
+- Marketplace fee (2%): 200000 ugnot — deducted on release; the seller receives 9800000 ugnot
+- Status: Sold
+- Verification: Verified — an admin checked this realm path is live and the promised functions exist.
+- Verification note: Admin checked: v3 realm path is live on Onyx and escrow functions exist.
+
+## Description
+
+Live Onyx escrow marketplace realm with dispute, reputation, timeout and pagination. Demo listing between wallets we control.
+
+## How to buy
+
+Call `Buy` with `-send` set to exactly 10000000ugnot. The funds are held in escrow in this realm until you call `ConfirmReceipt` — or open a dispute with `OpenDispute` if the realm is not as described. The escrow deadline is 14 days after purchase: after that, with no confirmation and no dispute, the funds are released to the seller.
+
+## Transactions for this listing
+
+| ID | Buyer | Amount | Status |
+| --- | --- | --- | --- |
+| 1 | g1zmhwr8rvn7jnsa8ttvst5fqfnvk64hxk3agl2t | 10000000 ugnot | Released to seller |
+

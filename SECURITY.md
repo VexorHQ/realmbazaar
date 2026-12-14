@@ -4,14 +4,15 @@ Audit pass on 12 Dec 2026, after the v1 deploy to Onyx. Fixes below
 are in the v2 code (`r/market/`), redeployed the same day as
 `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar2/market`
 (TX `Xz1f70WtDKvcjn9fEGU4eh8OjqFxRBv6p8ReEUXJoyM=`, height 1810019).
-Both packages are still `inert` (approver service degraded); v1 in
-`deploy/` is superseded and should not be used.
+v1 in `deploy/` is superseded and should not be used.
 
 Audit round 2 (13 Dec 2026) shipped as v3:
 `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar3/market`
 (TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`, height 1810989).
-v3 is also `inert` in the approver queue; v2 remains the official
-path until v3 is enabled.
+v3 later went live and its escrow was proven. Audit round 3 shipped
+as v4 (`realmbazaar4/market`, TX
+`qgqKqlVwa3IijYgZRHoHgXMeNmE3O2ZpcfT26l1FBv0=`, height 1853679),
+live on Onyx 14 Dec 2026 with a full escrow run; v4 is official.
 
 ## Fixed in v2
 
@@ -37,7 +38,7 @@ Reviews are proof-of-transaction only (buyer/seller of a settled tx,
 one each). `SellerReputation` counts buyer ratings only, so a seller
 cannot inflate their own score.
 
-## Fixed in v3 (deployed 13 Dec 2026, inert in approver queue)
+## Fixed in v3 (deployed 13 Dec 2026, live 14 Dec)
 
 | Severity | Finding | Fix |
 | --- | --- | --- |
@@ -67,12 +68,24 @@ protection.
 - Named namespaces cannot be ownership-proven in-realm; they rely on
   admin verification.
 - No escrow timeout **on deployed v2**: a silent buyer locks funds
-  until they act. Fixed in v3 above, deployed and pending approver enable.
+  until they act. Fixed in v3/v4; use v4.
 - Single admin (verify/dispute/fees). Multisig/DAO admin is the
   post-hackathon step; rent-to-own/trial was rejected as scope creep
   with no enforcement mechanism for "returning" a realm.
-- Pagination bounds Render/search output (v3), but
-  `SoldCount`/`EscrowHeld`/`SellerReputation`/duplicate-listing check
-  still iterate all records, and deep search pages still scan from the
-  start (no index). Fine at hackathon scale; counters/indexes next,
-  kept out of the timeout change on purpose.
+- Pagination bounds Render/search output. v4 made `SoldCount` and
+  `EscrowHeld` O(1) counters; `SellerReputation`, duplicate-listing
+  checks, and deep search pages still scan records (no index yet).
+
+## Fixed in v4 (audit round 3, live 14 Dec 2026)
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| Medium | A buyer could open a dispute after the 14-day deadline, before anyone claimed the timeout, freezing escrow indefinitely and contradicting the guide. | `OpenDispute` rejects at/after `DeadlineUnix`; boundary tested. |
+| Medium | The same seller could relist and sell the same realm path again after a completed sale. | Same-seller relist of a sold path is rejected. |
+| Low | Verification badge could be added after sale, influencing an escrow already funded. | `VerifyListing` only accepts active listings. |
+| Low | Non-canonical paths (`gno.land/r/demo`, spaces, empty segments, traversal) and empty categories were accepted; listing creation was not restricted to direct user calls. | Canonical path validation, required category, trimmed fields, direct-user-call guard. |
+| Low | `FeesCollected` dropped after withdrawal, so the label overstated lifetime fees; sold/escrow aggregates iterated all records. | `FeesAwaitingWithdrawal` + lifetime `TotalFeesCollected`, O(1) counters, saturating accounting, lifecycle events. |
+
+44/44 tests green. Live v4 escrow: 10,000,000 ugnot held, then
+9,800,000 paid to seller and 200,000 fee retained (receipts in
+`live-escrow-v4/`; demo between wallets we control).

@@ -1,19 +1,15 @@
 # RealmBazaar — status & mainnet runbook (13 Dec 2026)
 
-## Current state (verified fresh)
-- Screening SUBMITTED: DoraHacks Build 54285, Under Review.
-  Video v4 public: https://youtu.be/bHLVi-gFOAA (62s, English UI,
-  honest "local demo chain" caption). Repo: github.com/VexorHQ/realmbazaar
-- Onyx v2 `realmbazaar2/market` (height 1810019) and v3
-  `realmbazaar3/market` (height 1810989): BOTH still `inert`,
-  pending, "waiting for a package approver to enable it"
-  (qpkgmeta via Hazen RPC, rechecked 13 Dec 2026 ~15:46 WIB).
-  Approver outage is chain-side (gpas degraded since 12 Dec,
-  ~265 packages parked); nothing in our code blocks enabling.
-- English candidate (43/43 tests, network-neutral Render, user
-  escrow view) is pushed to main, NOT yet deployed. It is the
-  version to deploy to mainnet, and to Onyx if a fresh path is
-  ever needed.
+## Current state (verified fresh, 14 Dec 2026)
+- Screening SUBMITTED: DoraHacks Build 54285, Under Review, updated
+  14 Dec with v4. Video public: https://youtu.be/bHLVi-gFOAA.
+  Repo: github.com/VexorHQ/realmbazaar
+- Onyx v4 `realmbazaar4/market` is LIVE (deploy TX
+  `qgqKqlVwa3IijYgZRHoHgXMeNmE3O2ZpcfT26l1FBv0=`, height 1853679) and
+  escrow is proven end-to-end on v4 (`live-escrow-v4/`): 10 GNOT held,
+  9.8 GNOT to seller, 0.2 GNOT fee retained, review recorded.
+  44/44 tests green. v4 is the official path and the exact package
+  to deploy to mainnet (`deploy-v4/market/`).
 - Screening batch: cutoff 16 Dec 08:00 WIB, GNOT ($500) sent
   16 Dec 20:00 WIB to passing builders. Deadline 18 Dec 08:00 WIB.
   Mainnet deployment is mandatory for judging eligibility.
@@ -26,9 +22,9 @@ far under the $500 grant. Do NOT buy GNOT out of pocket.
 
 1. Confirm balance via a mainnet RPC (independent endpoint,
    not a stale explorer): `gnokey query bank/balances/<addr>`.
-2. Deploy the English candidate from `r/market/`:
+2. Deploy the exact v4 package from `deploy-v4/market/`:
    `gnokey maketx addpkg -pkgpath gno.land/r/<addr>/realmbazaar/market
-   -pkgdir ./r/market -gas-fee 1000000ugnot -gas-wanted 80000000
+   -pkgdir ./deploy-v4/market -gas-fee 1000000ugnot -gas-wanted 80000000
    -broadcast -chainid <mainnet-chain-id> -remote <mainnet-rpc>
    realmbazaar-deployer`
    (exact chain-id/RPC from docs.gno.land at deploy time;
@@ -46,11 +42,10 @@ far under the $500 grant. Do NOT buy GNOT out of pocket.
 
 ## If screening does not pass
 No mainnet deploy, no GNOT purchase without explicit Junes ACC.
-Onyx v2/v3 stay as the testnet proof; monitor approver until
-18 Dec 08:00 WIB in case enabling lands before judging.
+Onyx v4 stays as the live testnet proof.
 
 ## Known weaknesses (honest, unchanged)
-- Escrow not yet proven on a live public chain (local chain only).
+- Live demo ran between wallets we control (not third-party adoption).
 - Realm control handover is off-chain; escrow holds payment,
   dispute polices the agreement. Single admin.
 - Namespace ownership of listed paths is admin-checked, not

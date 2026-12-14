@@ -165,8 +165,11 @@ var (
 	nextTxID       int
 	nextReviewID   int
 	nextDisputeID  int
-	feesCollected  int64
+	feesCollected  int64 // fee cair yang belum ditarik admin
+	totalFees      int64 // total fee sepanjang umur marketplace
 	totalVolume    int64 // jumlah ugnot dari transaksi yang cair (released)
+	soldCount      int
+	escrowHeld     int64
 	// Admin sudah terisi sejak init (literal), bukan menunggu klaim:
 	// tidak ada jendela front-run antara package live dan ClaimAdmin.
 	admin        address = designatedAdmin
@@ -186,6 +189,28 @@ func FeeFor(price int64) int64 {
 	// price/50 == price*2/100 persis, tapi tidak overflow di harga
 	// mendekati maxInt64 seperti price*2.
 	return price / 50
+}
+
+// addSaturating — accounting tidak boleh wrap negatif di volume ekstrem.
+func addSaturating(a, b int64) int64 {
+	const maxInt64 = int64(^uint64(0) >> 1)
+	if b > 0 && a > maxInt64-b {
+		return maxInt64
+	}
+	return a + b
+}
+
+// recordRelease — satu-satunya jalur accounting cair ke penjual.
+func recordRelease(tx *Transaction) {
+	tx.Status = txReleased
+	feesCollected = addSaturating(feesCollected, tx.FeeUgnot)
+	totalFees = addSaturating(totalFees, tx.FeeUgnot)
+	totalVolume = addSaturating(totalVolume, tx.AmountUgnot)
+	if escrowHeld >= tx.AmountUgnot {
+		escrowHeld -= tx.AmountUgnot
+	} else {
+		escrowHeld = 0
+	}
 }
 
 // Admin — alamat admin marketplace, kosong kalau belum ada yang klaim.
@@ -253,6 +278,13 @@ func mustDispute(id int) *Dispute {
 // belum terverifikasi. Harga harus > 0, judul/deskripsi/path wajib isi,
 // path harus realm Gno (gno.land/r/...).
 func CreateListing(cur realm, realmPath, title, description, category string, priceUgnot int64) int {
+	if !cur.Previous().IsUserCall() {
+		panic("CreateListing is only allowed via a direct user call")
+	}
+	realmPath = strings.TrimSpace(realmPath)
+	title = strings.TrimSpace(title)
+	description = strings.TrimSpace(description)
+	category = strings.ToLower(strings.TrimSpace(category))
 	if priceUgnot <= 0 {
 		panic("price must be more than 0 ugnot")
 	}
@@ -263,17 +295,20 @@ func CreateListing(cur realm, realmPath, title, description, category string, pr
 		len(category) > maxCategoryLen || len(realmPath) > maxPathLen {
 		panic("listing input too long")
 	}
-	if strings.TrimSpace(title) == "" {
+	if title == "" {
 		panic("title must not be empty")
 	}
-	if strings.TrimSpace(description) == "" {
+	if description == "" {
 		panic("description must not be empty")
 	}
-	if strings.TrimSpace(realmPath) == "" {
+	if realmPath == "" {
 		panic("realm path must not be empty")
 	}
-	if !strings.HasPrefix(realmPath, "gno.land/r/") {
-		panic("realm path must start with gno.land/r/")
+	if !validRealmPath(realmPath) {
+		panic("realm path must be a valid gno.land/r/<namespace>/<name> path")
+	}
+	if category == "" {
+		panic("category must not be empty")
 	}
 	seller := cur.Previous().Address()
 	// Namespace alamat (gno.land/r/g1.../...) hanya boleh dilisting
@@ -286,8 +321,15 @@ func CreateListing(cur realm, realmPath, title, description, category string, pr
 	// Satu path hanya boleh punya satu listing aktif — cegah realm
 	// yang sama dijual dua kali bersamaan.
 	for _, id := range listingIDs {
-		if listings[id].RealmPath == realmPath && listings[id].Status == listingActive {
+		l := listings[id]
+		if l.RealmPath != realmPath {
+			continue
+		}
+		if l.Status == listingActive {
 			panic("an active listing already exists for this realm path")
+		}
+		if l.Status == listingSold && l.Seller == seller {
+			panic("this seller has already sold this realm path")
 		}
 	}
 	nextListingID++
@@ -298,13 +340,38 @@ func CreateListing(cur realm, realmPath, title, description, category string, pr
 		RealmPath:   realmPath,
 		Title:       title,
 		Description: description,
-		Category:    strings.ToLower(strings.TrimSpace(category)),
+		Category:    category,
 		PriceUgnot:  priceUgnot,
 		Verified:    false,
 		Status:      listingActive,
 	}
 	listingIDs = append(listingIDs, id)
+	chain.Emit("ListingCreated", "listingID", strconv.Itoa(id), "seller", seller.String(), "realmPath", realmPath, "priceUgnot", strconv.FormatInt(priceUgnot, 10))
 	return id
+}
+
+// validRealmPath — path realm kanonis: namespace + nama, tanpa spasi,
+// segmen kosong, atau traversal.
+func validRealmPath(path string) bool {
+	if !strings.HasPrefix(path, "gno.land/r/") {
+		return false
+	}
+	rest := path[len("gno.land/r/"):]
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+		for _, ch := range part {
+			if ch <= ' ' || ch == 127 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // realmNamespace — segmen pertama sesudah gno.land/r/.
@@ -390,7 +457,7 @@ func SearchListings(keyword string) []*Listing {
 // ListingsByCategory — listing dengan kategori yang sama (tidak peduli
 // huruf besar-kecil).
 func ListingsByCategory(category string) []*Listing {
-	cat := strings.ToLower(category)
+	cat := strings.ToLower(strings.TrimSpace(category))
 	out := []*Listing{}
 	for _, id := range listingIDs {
 		if strings.ToLower(listings[id].Category) == cat {
@@ -470,7 +537,7 @@ func SearchListingsPage(keyword string, offset, limit int) ([]*Listing, bool) {
 // scan berhenti dini sama seperti SearchListingsPage.
 func ListingsByCategoryPage(category string, offset, limit int) ([]*Listing, bool) {
 	offset, limit = clampPage(offset, limit)
-	cat := strings.ToLower(category)
+	cat := strings.ToLower(strings.TrimSpace(category))
 	out := []*Listing{}
 	seen := 0
 	for _, id := range listingIDs {
@@ -520,10 +587,16 @@ func GetDispute(id int) *Dispute {
 	return copyDispute(disputes[id])
 }
 
-// FeesCollected — total fee yang sudah masuk dan belum ditarik admin.
+// FeesCollected — fee cair yang belum ditarik admin (kompatibilitas).
 func FeesCollected() int64 {
 	return feesCollected
 }
+
+// FeesAwaitingWithdrawal — nama eksplisit untuk FeesCollected.
+func FeesAwaitingWithdrawal() int64 { return feesCollected }
+
+// TotalFeesCollected — total fee sepanjang umur marketplace.
+func TotalFeesCollected() int64 { return totalFees }
 
 // TotalVolume — total ugnot dari transaksi yang cair (released).
 func TotalVolume() int64 {
@@ -536,15 +609,7 @@ func TotalListings() int {
 }
 
 // SoldCount — jumlah listing yang sudah terjual.
-func SoldCount() int {
-	n := 0
-	for _, id := range listingIDs {
-		if listings[id].Status == listingSold {
-			n++
-		}
-	}
-	return n
-}
+func SoldCount() int { return soldCount }
 
 // SellerReputation — reputasi penjual dihitung dari riwayat
 // transaksi on-chain (bukan token, tidak bisa dipindah/dibeli):
@@ -577,16 +642,7 @@ func SellerReputation(seller address) (released, refunded, ratingCount, ratingSu
 }
 
 // EscrowHeld — total ugnot yang masih ditahan (escrow + dispute).
-func EscrowHeld() int64 {
-	var held int64
-	for _, id := range transactionIDs {
-		tx := transactions[id]
-		if tx.Status == txEscrow || tx.Status == txDisputed {
-			held += tx.AmountUgnot
-		}
-	}
-	return held
-}
+func EscrowHeld() int64 { return escrowHeld }
 
 // VerifyListing — admin menandai listing terverifikasi + catatan hasil
 // ceknya (path live di Onyx, fungsi yang dijanjikan ada). Ceknya manual
@@ -594,10 +650,10 @@ func EscrowHeld() int64 {
 func VerifyListing(cur realm, id int, note string) {
 	mustAdmin(cur)
 	l := mustListing(id)
-	// Aktif atau terjual (verifikasi sesudah beli masih berguna buat
-	// pembeli sebelum konfirmasi); dibatalkan tidak.
-	if l.Status == listingCancelled {
-		panic("a cancelled listing cannot be verified")
+	// Verifikasi adalah sinyal sebelum beli; badge tidak boleh
+	// ditambah/diubah sesudah listing terjual atau dibatalkan.
+	if l.Status != listingActive {
+		panic("only an active listing can be verified")
 	}
 	if strings.TrimSpace(note) == "" {
 		panic("verification note must not be empty")
@@ -607,6 +663,7 @@ func VerifyListing(cur realm, id int, note string) {
 	}
 	l.Verified = true
 	l.VerifyNote = note
+	chain.Emit("ListingVerified", "listingID", strconv.Itoa(id))
 }
 
 // Buy — beli listing. Pembeli kirim tepat harga (1 koin ugnot) lewat
@@ -643,6 +700,9 @@ func Buy(cur realm, listingID int) int {
 	}
 	transactionIDs = append(transactionIDs, id)
 	l.Status = listingSold
+	soldCount++
+	escrowHeld = addSaturating(escrowHeld, l.PriceUgnot)
+	chain.Emit("EscrowFunded", "transactionID", strconv.Itoa(id), "listingID", strconv.Itoa(listingID), "buyer", buyer.String(), "amountUgnot", strconv.FormatInt(l.PriceUgnot, 10))
 	return id
 }
 
@@ -667,10 +727,9 @@ func ConfirmReceipt(cur realm, txID int) {
 		panic("only the buyer of this transaction can confirm receipt")
 	}
 	// Ubah state dulu, baru transfer.
-	tx.Status = txReleased
-	feesCollected += tx.FeeUgnot
-	totalVolume += tx.AmountUgnot
+	recordRelease(tx)
 	payOut(cur, tx.Seller, tx.AmountUgnot-tx.FeeUgnot)
+	chain.Emit("EscrowReleased", "transactionID", strconv.Itoa(tx.ID), "seller", tx.Seller.String(), "amountUgnot", strconv.FormatInt(tx.AmountUgnot-tx.FeeUgnot, 10), "feeUgnot", strconv.FormatInt(tx.FeeUgnot, 10))
 }
 
 // EscrowTimeoutSeconds — tenggat escrow dalam detik sejak Buy.
@@ -697,10 +756,9 @@ func ClaimEscrowTimeout(cur realm, txID int) {
 		panic("escrow deadline has not passed yet")
 	}
 	// Ubah state dulu, baru transfer (CEI, sama seperti ConfirmReceipt).
-	tx.Status = txReleased
-	feesCollected += tx.FeeUgnot
-	totalVolume += tx.AmountUgnot
+	recordRelease(tx)
 	payOut(cur, tx.Seller, tx.AmountUgnot-tx.FeeUgnot)
+	chain.Emit("EscrowReleased", "transactionID", strconv.Itoa(tx.ID), "seller", tx.Seller.String(), "amountUgnot", strconv.FormatInt(tx.AmountUgnot-tx.FeeUgnot, 10), "feeUgnot", strconv.FormatInt(tx.FeeUgnot, 10))
 }
 
 // CancelListing — penjual batalkan listing-nya, cuma boleh sebelum ada
@@ -777,6 +835,9 @@ func OpenDispute(cur realm, txID int, reason string) int {
 	if cur.Previous().Address() != tx.Buyer {
 		panic("only the buyer of this transaction can open a dispute")
 	}
+	if time.Now().Unix() >= tx.DeadlineUnix {
+		panic("escrow deadline has passed; disputes must be opened before the deadline")
+	}
 	if strings.TrimSpace(reason) == "" {
 		panic("dispute reason must not be empty")
 	}
@@ -796,6 +857,7 @@ func OpenDispute(cur realm, txID int, reason string) int {
 	}
 	disputeIDs = append(disputeIDs, id)
 	tx.Status = txDisputed
+	chain.Emit("DisputeOpened", "disputeID", strconv.Itoa(id), "transactionID", strconv.Itoa(txID))
 	return id
 }
 
@@ -839,13 +901,18 @@ func ResolveDispute(cur realm, disputeID int, refundBuyer bool) {
 	d.Refunded = refundBuyer
 	if refundBuyer {
 		tx.Status = txRefunded
+		if escrowHeld >= tx.AmountUgnot {
+			escrowHeld -= tx.AmountUgnot
+		} else {
+			escrowHeld = 0
+		}
 		payOut(cur, tx.Buyer, tx.AmountUgnot)
+		chain.Emit("EscrowRefunded", "transactionID", strconv.Itoa(tx.ID), "buyer", tx.Buyer.String(), "amountUgnot", strconv.FormatInt(tx.AmountUgnot, 10))
 		return
 	}
-	tx.Status = txReleased
-	feesCollected += tx.FeeUgnot
-	totalVolume += tx.AmountUgnot
+	recordRelease(tx)
 	payOut(cur, tx.Seller, tx.AmountUgnot-tx.FeeUgnot)
+	chain.Emit("EscrowReleased", "transactionID", strconv.Itoa(tx.ID), "seller", tx.Seller.String(), "amountUgnot", strconv.FormatInt(tx.AmountUgnot-tx.FeeUgnot, 10), "feeUgnot", strconv.FormatInt(tx.FeeUgnot, 10))
 }
 
 // escCell — amankan teks input pengguna buat Render Markdown.
@@ -973,7 +1040,7 @@ func Render(path string) string {
 func renderHome(page int) string {
 	out := "# RealmBazaar\n\n"
 	out += "A marketplace for finished Gno realms — the payment is held in escrow until the buyer confirms. Fee " + strconv.Itoa(feePercent) + "% of the price, deducted when the funds are released.\n\n"
-	out += "Total listings: " + strconv.Itoa(TotalListings()) + " · Sold: " + strconv.Itoa(SoldCount()) + " · Released volume: " + strconv.FormatInt(totalVolume, 10) + " ugnot · Fees collected: " + strconv.FormatInt(feesCollected, 10) + " ugnot · Held in escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n\n"
+	out += "Total listings: " + strconv.Itoa(TotalListings()) + " · Sold: " + strconv.Itoa(SoldCount()) + " · Released volume: " + strconv.FormatInt(totalVolume, 10) + " ugnot · Fees awaiting withdrawal: " + strconv.FormatInt(feesCollected, 10) + " ugnot · Held in escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n\n"
 	out += "## Listings\n\n"
 	if len(listingIDs) == 0 {
 		out += "No listings yet. Sellers can create one with `CreateListing` — see `guide`.\n"
@@ -984,7 +1051,18 @@ func renderHome(page int) string {
 		out += "Page " + strconv.Itoa(page) + " does not exist — there are " + strconv.Itoa(totalPages) + " pages in total. Open the home page (empty route) for page 1.\n"
 		return out
 	}
-	pageListings, hasMore := ListingsPage((page-1)*pageSize, pageSize)
+	// Beranda menampilkan listing terbaru dulu; getter ListingsPage
+	// tetap urut dibuat untuk pemanggil programatik.
+	start := len(listingIDs) - (page-1)*pageSize
+	end := start - pageSize
+	if end < 0 {
+		end = 0
+	}
+	hasMore := end > 0
+	pageListings := []*Listing{}
+	for i := start - 1; i >= end; i-- {
+		pageListings = append(pageListings, copyListing(listings[listingIDs[i]]))
+	}
 	out += "| ID | Title | Price | Status | Verification | Seller |\n| --- | --- | --- | --- | --- | --- |\n"
 	for _, l := range pageListings {
 		out += "| " + strconv.Itoa(l.ID) + " | " + escCell(l.Title) + " | " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot | " + listingStatusLabel(l.Status) + " | " + verifyLabel(l) + " | " + escCell(l.Seller.String()) + " |\n"
@@ -1161,7 +1239,8 @@ func renderStats() string {
 	out += "- Sold: " + strconv.Itoa(SoldCount()) + "\n"
 	out += "- Released volume: " + strconv.FormatInt(totalVolume, 10) + " ugnot\n"
 	out += "- Held in escrow: " + strconv.FormatInt(EscrowHeld(), 10) + " ugnot\n"
-	out += "- Fees collected: " + strconv.FormatInt(feesCollected, 10) + " ugnot (" + strconv.Itoa(feePercent) + "% per released transaction)\n"
+	out += "- Fees awaiting withdrawal: " + strconv.FormatInt(feesCollected, 10) + " ugnot (" + strconv.Itoa(feePercent) + "% per released transaction)\n"
+	out += "- Total fees collected: " + strconv.FormatInt(totalFees, 10) + " ugnot\n"
 	out += "- Total transactions: " + strconv.Itoa(len(transactionIDs)) + "\n"
 	out += "- Total reviews: " + strconv.Itoa(len(reviewIDs)) + "\n"
 	out += "- Total disputes: " + strconv.Itoa(len(disputeIDs)) + "\n"

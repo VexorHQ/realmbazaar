@@ -1,0 +1,10 @@
+height: 0
+data: # Transaction 1 — RealmBazaar v3 escrow marketplace
+
+- Status: Held in escrow
+- Buyer: g1zmhwr8rvn7jnsa8ttvst5fqfnvk64hxk3agl2t
+- Seller: g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h
+- Amount: 10000000 ugnot
+- Escrow deadline (unix): 1798457806 — after that deadline, if the buyer has neither confirmed nor opened a dispute, the funds are released to the seller via `ClaimEscrowTimeout`. Opening a dispute freezes the deadline.
+- Marketplace fee (2%): 200000 ugnot
+

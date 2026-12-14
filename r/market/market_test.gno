@@ -44,7 +44,10 @@ func resetState() {
 	nextReviewID = 0
 	nextDisputeID = 0
 	feesCollected = 0
+	totalFees = 0
 	totalVolume = 0
+	soldCount = 0
+	escrowHeld = 0
 	admin = ""
 	adminClaimed = false
 	testing.SetOriginSend(chain.Coins{})
@@ -185,10 +188,10 @@ func TestCreateListingTolakFieldKosong(cur realm, t *testing.T) {
 func TestCreateListingTolakPathSalah(cur realm, t *testing.T) {
 	resetState()
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
-	expectAbort(t, "must start with gno.land/r/", func() {
+	expectAbort(t, "valid gno.land/r/", func() {
 		CreateListing(cross(cur), "gno.land/p/demo/escrow", "T", "D", "escrow", 100)
 	})
-	expectAbort(t, "must start with gno.land/r/", func() {
+	expectAbort(t, "valid gno.land/r/", func() {
 		CreateListing(cross(cur), "https://example.com/realm", "T", "D", "escrow", 100)
 	})
 	if got := len(Listings()); got != 0 {
@@ -513,6 +516,13 @@ func TestDanaEscrowTidakBocor(cur realm, t *testing.T) {
 	id := makeListing(10000, cur)
 	sellerBefore := balanceOf(sellerAddr)
 	realmBefore := balanceOf(marketAddr())
+	// VerifyListing sebelum Buy tidak boleh gerakin koin.
+	testing.SetRealm(testing.NewUserRealm(adminAddr))
+	ClaimAdmin(cross(cur))
+	VerifyListing(cross(cur), id, "cek ok")
+	if got := balanceOf(sellerAddr) - sellerBefore; got != 0 {
+		t.Fatalf("penjual terima %d ugnot habis Verify, maunya 0", got)
+	}
 	testing.SetRealm(testing.NewUserRealm(buyerAddr))
 	buyListing(id, 10000, cur)
 	// Habis Buy, penjual belum terima apa-apa, realm belum keluar koin.
@@ -521,13 +531,6 @@ func TestDanaEscrowTidakBocor(cur realm, t *testing.T) {
 	}
 	if got := balanceOf(marketAddr()) - realmBefore; got != 0 {
 		t.Fatalf("saldo realm berubah %d habis Buy, maunya 0", got)
-	}
-	// VerifyListing juga tidak boleh gerakin koin.
-	testing.SetRealm(testing.NewUserRealm(adminAddr))
-	ClaimAdmin(cross(cur))
-	VerifyListing(cross(cur), id, "cek ok")
-	if got := balanceOf(sellerAddr) - sellerBefore; got != 0 {
-		t.Fatalf("penjual terima %d ugnot habis Verify, maunya 0", got)
 	}
 }
 
@@ -767,7 +770,7 @@ func TestRender(cur realm, t *testing.T) {
 	if out := Render("listing/1"); !strings.Contains(out, "Verified — an admin checked this realm path is live and the promised functions exist.") {
 		t.Fatalf("Render detail habis verifikasi harusnya memuat teks verifikasi produksi persis:\n%s", out)
 	}
-	if out := Render("stats"); !strings.Contains(out, "Total listings: 1") || !strings.Contains(out, "Fees collected: 0") {
+	if out := Render("stats"); !strings.Contains(out, "Total listings: 1") || !strings.Contains(out, "Fees awaiting withdrawal: 0") {
 		t.Fatalf("Render stats salah:\n%s", out)
 	}
 	if out := Render("guide"); !strings.Contains(out, "2%") || !strings.Contains(out, "escrow") || !strings.Contains(out, "For sellers") || !strings.Contains(out, "For buyers") {
@@ -893,7 +896,7 @@ func TestVerifyTolakNoteKosongDanListingBatal(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(sellerAddr))
 	CancelListing(cross(cur), id)
 	testing.SetRealm(testing.NewUserRealm(adminAddr))
-	expectAbort(t, "cancelled listing cannot be verified", func() {
+	expectAbort(t, "only an active listing can be verified", func() {
 		VerifyListing(cross(cur), id, "cek ok")
 	})
 }
@@ -1142,15 +1145,15 @@ func TestRenderPagination(cur realm, t *testing.T) {
 		makeListingFull("gno.land/r/demo/p"+itoaTest(i), "JudulUnik"+itoaTest(i), "Deskripsi.", "tools", 100, cur)
 	}
 	home := Render("")
-	if !strings.Contains(home, "JudulUnik1") || strings.Contains(home, "JudulUnik21") {
-		t.Fatalf("Render halaman 1 harusnya memuat listing 1, bukan 21")
+	if !strings.Contains(home, "JudulUnik25") || !strings.Contains(home, "JudulUnik6") || strings.Contains(home, "JudulUnik5<") {
+		t.Fatalf("Render halaman 1 harusnya memuat listing terbaru 25-6:\n%s", home)
 	}
 	if !strings.Contains(home, "Page 1 of 2") || !strings.Contains(home, "page/2") {
 		t.Fatalf("Render halaman 1 harusnya ada navigasi ke page/2:\n%s", home)
 	}
 	page2 := Render("page/2")
-	if !strings.Contains(page2, "JudulUnik21") || !strings.Contains(page2, "JudulUnik25") {
-		t.Fatalf("Render page/2 harusnya memuat listing 21-25")
+	if !strings.Contains(page2, "JudulUnik5") || !strings.Contains(page2, "JudulUnik1") || strings.Contains(page2, "JudulUnik25") {
+		t.Fatalf("Render page/2 harusnya memuat listing 5-1")
 	}
 	if out := Render("page/99"); !strings.Contains(out, "does not exist") {
 		t.Fatalf("Render page/99 harusnya bilang tidak ada:\n%s", out)
@@ -1191,11 +1194,46 @@ func TestRenderUserEscrows(cur realm, t *testing.T) {
 	if out := Render("user/" + string(buyerAddr)); !strings.Contains(out, "Timed out: 1") || !strings.Contains(out, "Timed out — releasable to the seller") {
 		t.Fatalf("view sesudah tenggat harusnya Timed out:\n%s", out)
 	}
-	// Dispute membekukan: status jadi Disputed, bukan Timed out.
+	// Dispute sebelum tenggat membekukan: status Disputed.
+	transactions[txID].DeadlineUnix = time.Now().Unix() + 3600
 	OpenDispute(cross(cur), txID, "Realm tidak sesuai deskripsi.")
 	if out := Render("user/" + string(buyerAddr)); !strings.Contains(out, "Disputed: 1") || !strings.Contains(out, "Disputed — funds held") {
 		t.Fatalf("view sesudah dispute harusnya Disputed:\n%s", out)
 	}
+}
+
+func TestAuditRound3DeadlineDanRelist(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 10000, cur)
+	if SoldCount() != 1 || EscrowHeld() != 10000 {
+		t.Fatalf("counter salah: sold=%d escrow=%d", SoldCount(), EscrowHeld())
+	}
+	// Tepat di deadline dispute sudah terlambat; klaim timeout yang berlaku.
+	transactions[txID].DeadlineUnix = time.Now().Unix()
+	expectAbort(t, "disputes must be opened before the deadline", func() {
+		OpenDispute(cross(cur), txID, "Terlambat.")
+	})
+	testing.SetRealm(testing.NewUserRealm(otherAddr))
+	ClaimEscrowTimeout(cross(cur), txID)
+	if EscrowHeld() != 0 || FeesAwaitingWithdrawal() != 200 || TotalFeesCollected() != 200 {
+		t.Fatalf("accounting cair salah: escrow=%d awaiting=%d totalFees=%d", EscrowHeld(), FeesAwaitingWithdrawal(), TotalFeesCollected())
+	}
+	// Penjual yang sama tidak boleh menjual path yang sama lagi.
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	expectAbort(t, "already sold this realm path", func() {
+		makeListing(10000, cur)
+	})
+	// Path tidak kanonis dan kategori kosong ditolak.
+	expectAbort(t, "valid gno.land/r/", func() {
+		makeListingFull("gno.land/r/demo", "Judul", "Deskripsi.", "tools", 100, cur)
+	})
+	expectAbort(t, "category must not be empty", func() {
+		makeListingFull("gno.land/r/demo/valid", "Judul", "Deskripsi.", "  ", 100, cur)
+	})
 }
 
 // itoaTest — strconv.Itoa tanpa import tambahan di file test.
