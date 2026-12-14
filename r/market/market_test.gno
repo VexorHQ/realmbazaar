@@ -39,10 +39,13 @@ func resetState() {
 	reviewIDs = []int{}
 	disputes = map[int]*Dispute{}
 	disputeIDs = []int{}
+	verifyRequests = map[int]*VerificationRequest{}
+	verifyReqIDs = []int{}
 	nextListingID = 0
 	nextTxID = 0
 	nextReviewID = 0
 	nextDisputeID = 0
+	nextVerifyReqID = 0
 	feesCollected = 0
 	totalFees = 0
 	totalVolume = 0
@@ -1234,6 +1237,76 @@ func TestAuditRound3DeadlineDanRelist(cur realm, t *testing.T) {
 	expectAbort(t, "category must not be empty", func() {
 		makeListingFull("gno.land/r/demo/valid", "Judul", "Deskripsi.", "  ", 100, cur)
 	})
+}
+
+func TestVerificationQueueLifecycle(cur realm, t *testing.T) {
+	resetState()
+	testing.SetRealm(testing.NewUserRealm(adminAddr))
+	ClaimAdmin(cross(cur))
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	testing.SetRealm(testing.NewUserRealm(otherAddr))
+	expectAbort(t, "only the seller", func() { RequestVerification(cross(cur), id, "check") })
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	rid := RequestVerification(cross(cur), id, "please check")
+	if rid != 1 || len(PendingVerificationRequests()) != 1 {
+		t.Fatalf("queue salah rid=%d pending=%d", rid, len(PendingVerificationRequests()))
+	}
+	expectAbort(t, "already pending", func() { RequestVerification(cross(cur), id, "again") })
+	if !strings.Contains(Render("verification-queue"), "please check") {
+		t.Fatalf("queue render tidak memuat request")
+	}
+	testing.SetRealm(testing.NewUserRealm(adminAddr))
+	VerifyListing(cross(cur), id, "live, functions exist")
+	if len(PendingVerificationRequests()) != 0 {
+		t.Fatalf("queue harus kosong sesudah verify")
+	}
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	expectAbort(t, "already verified", func() { RequestVerification(cross(cur), id, "again") })
+}
+
+func TestUpdatePriceDanDiscovery(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	id2 := makeListingFull("gno.land/r/demo/game", "Game Realm", "A game.", "game", 5000, cur)
+	testing.SetRealm(testing.NewUserRealm(otherAddr))
+	expectAbort(t, "only the seller", func() { UpdatePrice(cross(cur), id, 1) })
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	UpdatePrice(cross(cur), id, 12000)
+	if GetListing(id).PriceUgnot != 12000 {
+		t.Fatalf("harga tidak berubah")
+	}
+	expectAbort(t, "price must be more than 0", func() { UpdatePrice(cross(cur), id, 0) })
+	if !strings.Contains(Render("active"), "Game Realm") || !strings.Contains(Render("category/game"), "Game Realm") {
+		t.Fatalf("discovery render gagal")
+	}
+	if strings.Contains(Render("category/game"), "Escrow Sederhana") {
+		t.Fatalf("category bocor listing lain")
+	}
+	if !strings.Contains(Render("seller/"+sellerAddr.String()), "Escrow Sederhana") {
+		t.Fatalf("storefront gagal")
+	}
+	page, _ := ListingsBySellerPage(sellerAddr, 0, 50)
+	if len(page) != 2 || page[1].ID != id2 {
+		t.Fatalf("seller page salah %d", len(page))
+	}
+	// Harga snapshot escrow: beli di harga baru, reprice sesudah sold ditolak.
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 12000, cur)
+	if GetTransaction(txID).AmountUgnot != 12000 {
+		t.Fatalf("snapshot harga salah")
+	}
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	expectAbort(t, "only an active listing can be repriced", func() { UpdatePrice(cross(cur), id, 1) })
+	openSum, held, ok := AuditTotals()
+	if !ok || openSum != 12000 || held != 12000 {
+		t.Fatalf("audit invariant salah %d %d %v", openSum, held, ok)
+	}
+	if !strings.Contains(Render("stats"), "consistent: true") {
+		t.Fatalf("stats audit tidak tampil")
+	}
 }
 
 // itoaTest — strconv.Itoa tanpa import tambahan di file test.

@@ -141,6 +141,16 @@ type Review struct {
 	Comment       string
 }
 
+// VerificationRequest — seller asks the admin to check a listing.
+// Public on-chain queue: anyone can see what awaits verification.
+type VerificationRequest struct {
+	ID        int
+	ListingID int
+	Seller    address
+	Message   string
+	Pending   bool
+}
+
 // Dispute — sengketa atas satu transaksi, diputuskan admin.
 type Dispute struct {
 	ID             int
@@ -153,23 +163,26 @@ type Dispute struct {
 }
 
 var (
-	listings       = map[int]*Listing{}
-	listingIDs     []int
-	transactions   = map[int]*Transaction{}
-	transactionIDs []int
-	reviews        = map[int]*Review{}
-	reviewIDs      []int
-	disputes       = map[int]*Dispute{}
-	disputeIDs     []int
-	nextListingID  int
-	nextTxID       int
-	nextReviewID   int
-	nextDisputeID  int
-	feesCollected  int64 // fee cair yang belum ditarik admin
-	totalFees      int64 // total fee sepanjang umur marketplace
-	totalVolume    int64 // jumlah ugnot dari transaksi yang cair (released)
-	soldCount      int
-	escrowHeld     int64
+	listings        = map[int]*Listing{}
+	listingIDs      []int
+	transactions    = map[int]*Transaction{}
+	transactionIDs  []int
+	reviews         = map[int]*Review{}
+	reviewIDs       []int
+	disputes        = map[int]*Dispute{}
+	disputeIDs      []int
+	verifyRequests  = map[int]*VerificationRequest{}
+	verifyReqIDs    []int
+	nextListingID   int
+	nextTxID        int
+	nextReviewID    int
+	nextDisputeID   int
+	nextVerifyReqID int
+	feesCollected   int64 // fee cair yang belum ditarik admin
+	totalFees       int64 // total fee sepanjang umur marketplace
+	totalVolume     int64 // jumlah ugnot dari transaksi yang cair (released)
+	soldCount       int
+	escrowHeld      int64
 	// Admin sudah terisi sejak init (literal), bukan menunggu klaim:
 	// tidak ada jendela front-run antara package live dan ClaimAdmin.
 	admin        address = designatedAdmin
@@ -423,6 +436,14 @@ func copyDispute(d *Dispute) *Dispute {
 	return &c
 }
 
+func copyVerifyRequest(r *VerificationRequest) *VerificationRequest {
+	if r == nil {
+		return nil
+	}
+	c := *r
+	return &c
+}
+
 // Listings — semua listing, urut dibuat.
 func Listings() []*Listing {
 	out := []*Listing{}
@@ -644,6 +665,106 @@ func SellerReputation(seller address) (released, refunded, ratingCount, ratingSu
 // EscrowHeld — total ugnot yang masih ditahan (escrow + dispute).
 func EscrowHeld() int64 { return escrowHeld }
 
+// RequestVerification — seller queues an active, unverified listing
+// for the admin check. One pending request per listing; the queue is
+// public (Render `verification-queue`) so verification work is visible
+// instead of happening in private messages.
+func RequestVerification(cur realm, listingID int, message string) int {
+	if !cur.Previous().IsUserCall() {
+		panic("RequestVerification is only allowed via a direct user call")
+	}
+	l := mustListing(listingID)
+	if cur.Previous().Address() != l.Seller {
+		panic("only the seller of this listing can request verification")
+	}
+	if l.Status != listingActive {
+		panic("only an active listing can request verification")
+	}
+	if l.Verified {
+		panic("listing is already verified")
+	}
+	if len(message) > maxNoteLen {
+		panic("verification request message too long")
+	}
+	for _, id := range verifyReqIDs {
+		r := verifyRequests[id]
+		if r.ListingID == listingID && r.Pending {
+			panic("a verification request is already pending for this listing")
+		}
+	}
+	nextVerifyReqID++
+	id := nextVerifyReqID
+	verifyRequests[id] = &VerificationRequest{ID: id, ListingID: listingID, Seller: l.Seller, Message: strings.TrimSpace(message), Pending: true}
+	verifyReqIDs = append(verifyReqIDs, id)
+	chain.Emit("VerificationRequested", "requestID", strconv.Itoa(id), "listingID", strconv.Itoa(listingID))
+	return id
+}
+
+// PendingVerificationRequests — the public verification queue (copies).
+func PendingVerificationRequests() []*VerificationRequest {
+	out := []*VerificationRequest{}
+	for _, id := range verifyReqIDs {
+		if verifyRequests[id].Pending {
+			out = append(out, copyVerifyRequest(verifyRequests[id]))
+		}
+	}
+	return out
+}
+
+// UpdatePrice — seller reprices an active listing. Sold/cancelled
+// listings are frozen; escrow always snapshots the price at Buy, so a
+// price change can never alter a funded transaction.
+func UpdatePrice(cur realm, listingID int, newPriceUgnot int64) {
+	l := mustListing(listingID)
+	if cur.Previous().Address() != l.Seller {
+		panic("only the seller of this listing can update its price")
+	}
+	if l.Status != listingActive {
+		panic("only an active listing can be repriced")
+	}
+	if newPriceUgnot <= 0 {
+		panic("price must be more than 0 ugnot")
+	}
+	if newPriceUgnot > maxPriceUgnot {
+		panic("price exceeds the maximum limit")
+	}
+	l.PriceUgnot = newPriceUgnot
+	chain.Emit("ListingPriceUpdated", "listingID", strconv.Itoa(listingID), "priceUgnot", strconv.FormatInt(newPriceUgnot, 10))
+}
+
+// ListingsBySellerPage — one seller's listings, paginated (storefront).
+func ListingsBySellerPage(seller address, offset, limit int) ([]*Listing, bool) {
+	offset, limit = clampPage(offset, limit)
+	out := []*Listing{}
+	seen := 0
+	for _, id := range listingIDs {
+		if listings[id].Seller != seller {
+			continue
+		}
+		if seen >= offset && len(out) < limit {
+			out = append(out, copyListing(listings[id]))
+		}
+		seen++
+		if seen > offset+limit {
+			return out, true
+		}
+	}
+	return out, false
+}
+
+// AuditTotals — invariant check anyone can run: the sum of open
+// escrow/disputed transactions must equal the EscrowHeld counter.
+// Read-only; scans transactions, so it is an audit tool, not a hot path.
+func AuditTotals() (openEscrowSum int64, escrowHeldCounter int64, consistent bool) {
+	for _, id := range transactionIDs {
+		tx := transactions[id]
+		if tx.Status == txEscrow || tx.Status == txDisputed {
+			openEscrowSum = addSaturating(openEscrowSum, tx.AmountUgnot)
+		}
+	}
+	return openEscrowSum, escrowHeld, openEscrowSum == escrowHeld
+}
+
 // VerifyListing — admin menandai listing terverifikasi + catatan hasil
 // ceknya (path live di Onyx, fungsi yang dijanjikan ada). Ceknya manual
 // oleh admin — realm tidak bisa fetch HTTP sendiri.
@@ -663,6 +784,11 @@ func VerifyListing(cur realm, id int, note string) {
 	}
 	l.Verified = true
 	l.VerifyNote = note
+	for _, rid := range verifyReqIDs {
+		if verifyRequests[rid].ListingID == id {
+			verifyRequests[rid].Pending = false
+		}
+	}
 	chain.Emit("ListingVerified", "listingID", strconv.Itoa(id))
 }
 
@@ -773,6 +899,12 @@ func CancelListing(cur realm, id int) {
 		panic("listing already sold or cancelled, cannot be cancelled")
 	}
 	l.Status = listingCancelled
+	for _, rid := range verifyReqIDs {
+		if verifyRequests[rid].ListingID == id {
+			verifyRequests[rid].Pending = false
+		}
+	}
+	chain.Emit("ListingCancelled", "listingID", strconv.Itoa(id))
 }
 
 // WithdrawFees — admin tarik fee yang terkumpul ke alamat admin.
@@ -1011,6 +1143,17 @@ func Render(path string) string {
 			return "# Page not found\n\nInvalid page number.\n"
 		}
 		return renderHome(n)
+	case path == "active":
+		return renderFiltered("Active listings", func(l *Listing) bool { return l.Status == listingActive })
+	case path == "verified":
+		return renderFiltered("Verified listings", func(l *Listing) bool { return l.Status == listingActive && l.Verified })
+	case strings.HasPrefix(path, "category/"):
+		cat := strings.ToLower(strings.TrimSpace(path[len("category/"):]))
+		return renderFiltered("Category: "+cat, func(l *Listing) bool { return strings.ToLower(l.Category) == cat })
+	case strings.HasPrefix(path, "seller/"):
+		return renderSeller(path[len("seller/"):])
+	case path == "verification-queue":
+		return renderVerificationQueue()
 	case path == "stats":
 		return renderStats()
 	case path == "guide":
@@ -1030,7 +1173,7 @@ func Render(path string) string {
 	case strings.HasPrefix(path, "user/"):
 		return renderUser(path[len("user/"):])
 	default:
-		return "# RealmBazaar\n\nUnknown route: " + escCell(path) + "\n\nAvailable routes: home (empty), `page/<n>`, `listing/<id>`, `tx/<id>`, `user/<address>`, `stats`, `guide`.\n"
+		return "# RealmBazaar\n\nUnknown route: " + escCell(path) + "\n\nAvailable routes: home (empty), `page/<n>`, `active`, `verified`, `category/<name>`, `seller/<address>`, `verification-queue`, `listing/<id>`, `tx/<id>`, `user/<address>`, `stats`, `guide`.\n"
 	}
 }
 
@@ -1076,7 +1219,7 @@ func renderHome(page int) string {
 	}
 	out += "\n"
 	out += "\nOpen a listing: `listing/<id>`. Unverified listings can still be bought, but check the realm path yourself before paying — admin verification is not a guarantee that a realm is 100% safe.\n"
-	out += "\nSee also: `user/<address>` (your open escrows) · `stats` · `guide`.\n"
+	out += "\nSee also: `active` · `verified` · `category/<name>` · `seller/<address>` · `verification-queue` · `user/<address>` (your open escrows) · `stats` · `guide`.\n"
 	return out
 }
 
@@ -1232,6 +1375,87 @@ func renderUser(addr string) string {
 	return out
 }
 
+// renderFiltered — discovery pages (active / verified / category):
+// newest first, bounded to maxPageLimit rows.
+func renderFiltered(title string, keep func(*Listing) bool) string {
+	out := "# " + escCell(title) + "\n\n"
+	rows := ""
+	shown, total := 0, 0
+	for i := len(listingIDs) - 1; i >= 0; i-- {
+		l := listings[listingIDs[i]]
+		if !keep(l) {
+			continue
+		}
+		total++
+		if shown < maxPageLimit {
+			rows += "| " + strconv.Itoa(l.ID) + " | " + escCell(l.Title) + " | " + escCell(l.Category) + " | " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot | " + listingStatusLabel(l.Status) + " | " + verifyLabel(l) + " | " + escCell(l.Seller.String()) + " |\n"
+			shown++
+		}
+	}
+	if total == 0 {
+		return out + "No listings match.\n"
+	}
+	out += strconv.Itoa(total) + " listing(s), newest first.\n\n"
+	out += "| ID | Title | Category | Price | Status | Verification | Seller |\n| --- | --- | --- | --- | --- | --- | --- |\n" + rows
+	if total > shown {
+		out += "\nShowing the newest " + strconv.Itoa(shown) + " of " + strconv.Itoa(total) + ".\n"
+	}
+	out += "\nOpen a listing: `listing/<id>`.\n"
+	return out
+}
+
+// renderSeller — public storefront: reputation + that seller's listings.
+func renderSeller(addr string) string {
+	if len(addr) != 40 || !strings.HasPrefix(addr, "g1") {
+		return "# Seller storefront\n\nInvalid address: " + escCell(addr) + "\n"
+	}
+	seller := address(addr)
+	rel, ref, rc, rs := SellerReputation(seller)
+	out := "# Seller " + escCell(addr) + "\n\n"
+	out += "Reputation: " + strconv.Itoa(rel) + " released, " + strconv.Itoa(ref) + " refunded"
+	if rc > 0 {
+		out += ", buyer rating " + strconv.Itoa(rs) + "/" + strconv.Itoa(rc*5) + " from " + strconv.Itoa(rc) + " reviews"
+	}
+	out += "\n\n"
+	page, hasMore := ListingsBySellerPage(seller, 0, maxPageLimit)
+	if len(page) == 0 {
+		return out + "No listings from this seller yet.\n"
+	}
+	out += "| ID | Title | Category | Price | Status | Verification |\n| --- | --- | --- | --- | --- | --- |\n"
+	for i := len(page) - 1; i >= 0; i-- {
+		l := page[i]
+		out += "| " + strconv.Itoa(l.ID) + " | " + escCell(l.Title) + " | " + escCell(l.Category) + " | " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot | " + listingStatusLabel(l.Status) + " | " + verifyLabel(l) + " |\n"
+	}
+	if hasMore {
+		out += "\nMore listings exist; page them with `ListingsBySellerPage`.\n"
+	}
+	out += "\nOpen a listing: `listing/<id>`. Open escrows: `user/" + escCell(addr) + "`.\n"
+	return out
+}
+
+// renderVerificationQueue — public queue of pending admin checks.
+func renderVerificationQueue() string {
+	out := "# Verification queue\n\n"
+	out += "Sellers request a check with `RequestVerification`; an admin verifies the realm path is live and the promised functions exist, then marks the listing with `VerifyListing`. Verification is admin-checked, not automated — a realm cannot HTTP-fetch.\n\n"
+	reqs := PendingVerificationRequests()
+	if len(reqs) == 0 {
+		return out + "No pending verification requests.\n"
+	}
+	out += "| Request | Listing | Seller | Message |\n| --- | --- | --- | --- |\n"
+	shown := 0
+	for _, r := range reqs {
+		if shown >= maxPageLimit {
+			break
+		}
+		out += "| " + strconv.Itoa(r.ID) + " | " + strconv.Itoa(r.ListingID) + " | " + escCell(r.Seller.String()) + " | " + escCell(r.Message) + " |\n"
+		shown++
+	}
+	if len(reqs) > shown {
+		out += "\nShowing " + strconv.Itoa(shown) + " of " + strconv.Itoa(len(reqs)) + " pending requests.\n"
+	}
+	return out
+}
+
 // renderStats — angka marketplace.
 func renderStats() string {
 	out := "# RealmBazaar statistics\n\n"
@@ -1244,6 +1468,9 @@ func renderStats() string {
 	out += "- Total transactions: " + strconv.Itoa(len(transactionIDs)) + "\n"
 	out += "- Total reviews: " + strconv.Itoa(len(reviewIDs)) + "\n"
 	out += "- Total disputes: " + strconv.Itoa(len(disputeIDs)) + "\n"
+	out += "- Pending verification requests: " + strconv.Itoa(len(PendingVerificationRequests())) + "\n"
+	openSum, held, ok := AuditTotals()
+	out += "- Escrow audit: open transactions sum " + strconv.FormatInt(openSum, 10) + " ugnot, counter " + strconv.FormatInt(held, 10) + " ugnot, consistent: " + strconv.FormatBool(ok) + "\n"
 	if adminClaimed {
 		out += "- Admin: " + escCell(admin.String()) + "\n"
 	} else {
@@ -1258,7 +1485,7 @@ func renderGuide() string {
 	out += "A marketplace for finished Gno realms, with escrow.\n\n"
 	out += "## For sellers\n\n"
 	out += "1. Call `CreateListing` with the realm path (`gno.land/r/...`), title, description, category, and price in ugnot.\n"
-	out += "2. Wait for admin verification: an admin checks that your realm path is live and the promised functions exist, then marks the listing with a note.\n"
+	out += "2. Request verification with `RequestVerification` (the public queue is at `verification-queue`), then wait for admin verification: an admin checks that your realm path is live and the promised functions exist, then marks the listing with a note.\n"
 	out += "3. When someone buys, the funds are held in escrow. They are released to you (price minus the 2% fee) after the buyer confirms, after an admin settles a dispute in your favor, or after the 14-day escrow deadline if the buyer stays silent (`ClaimEscrowTimeout`).\n"
 	out += "4. A listing can be cancelled with `CancelListing` — only before anyone buys it.\n\n"
 	out += "## For buyers\n\n"

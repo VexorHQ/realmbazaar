@@ -6,40 +6,37 @@ payment held in escrow inside the realm until the buyer confirms.
 Built for the Gnome Tavern Hackathon 2026 (DoraHacks × Gno.land).
 Independent entry — not affiliated with or endorsed by Gno.land.
 
-## Status (14 Dec 2026) — v4 LIVE on Onyx, escrow proven end-to-end
+## Status (14 Dec 2026) — v5 LIVE on Onyx, escrow proven end-to-end
 
-- **Official path is v4, `live`** (`vm/qpkgmeta_json` status `live`,
+- **Official path is v5, `live`** (`vm/qpkgmeta_json` status `live`,
   checked 14 Dec 2026 via the Hazen Onyx RPC):
-  - Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar4/market`
-  - Deploy (addpkg) TX: `qgqKqlVwa3IijYgZRHoHgXMeNmE3O2ZpcfT26l1FBv0=`, height 1853679
-  - Web: https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar4/market
-  - Demo video: https://youtu.be/bHLVi-gFOAA
-  - v4 is the English production candidate plus audit round 3:
-    English Render and panic messages, `user/<address>` escrow view,
-    newest listings first, lifecycle events, O(1) sold/escrow counters,
-    canonical realm-path validation, no same-seller relist after a sale,
-    verification only before sale, and disputes must open before the
-    14-day deadline. **44/44 tests green** (`gno fmt`, `gno lint`,
-    `gno test`, gno v1.8.0).
-- **Live escrow run on v4 (14 Dec 2026), price 10,000,000 ugnot:**
-  listing 1 (the live v3 realm) created TX
-  `ayRyuDeMHyNmMPuQYiC3xl7mq5C0VnGqiqsveNxjhCo=` (1853705),
-  admin-verified TX `npvoxendlesNmroWuFWmpjpvB9ClctlR2mtYNwqKtnc=`
-  (1853709), buyer funded TX
-  `Zyh9z21NzRBNdXf46OoIDxX5Ftwrk8NJhrpJzGq+Czc=` (1853712),
-  `Buy` TX `NsSQhjSMjOuGs/OB6so40eLq2c7xhhR3wcztk0EccWc=` (1853715)
-  held exactly 10,000,000 ugnot in escrow, and `ConfirmReceipt` TX
-  `lqC/PAb91uhlzOYNS0chI/yJPbjD6YDcV/rD9Ggjxg0=` (1853718) paid the
-  seller **9,800,000 ugnot** (seller 537,891,600 → 547,691,600) and
-  retained the 200,000 ugnot fee. A proof-of-transaction 5-star review
-  followed (TX `1rNmTLfwozpEeXkdLJd6LCqQSLyP0CbjjsKM/pGS/24=`).
-  Full receipts: `live-escrow-v4/`. This is a demo between wallets we
-  control, not a third-party sale.
-- Earlier live versions remain on-chain for comparison: v3
-  `realmbazaar3/market` (TX `xJfanW4lK98d+qEy2OtfvO1II4EnrItPuWRbltZ0RKo=`,
-  height 1810989, escrow also proven), v2 `realmbazaar2/market`, and
-  superseded v1 `realmbazaar/market` (first-caller `ClaimAdmin` could
-  be front-run; do not use). Use v4.
+  - Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market`
+  - Deploy (addpkg) TX: `N56u9L6IpJkR8W2QgT5dmBGIHZpaBSuuSvxVGNZ2Ad0=`, height 1853994
+  - Web: https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market
+  - Demo video: https://youtu.be/bHLVi-gFOAA · Walkthrough: `DEMO.md`
+  - v5 adds, on top of v4: a public on-chain **verification queue**
+    (`RequestVerification` → `verification-queue` Render route, cleared
+    by `VerifyListing`/cancel), **discovery routes** (`active`,
+    `verified`, `category/<name>`, seller storefront
+    `seller/<address>` + `ListingsBySellerPage`), seller
+    **`UpdatePrice`** (active only; escrow snapshots price at Buy),
+    and an **`AuditTotals`** invariant getter (open escrow sum vs
+    counter, shown in `stats`). **46/46 tests green** (`gno fmt`,
+    `gno lint`, `gno test`, gno v1.8.0).
+- **Live escrow run on v5 (14 Dec 2026), price 10,000,000 ugnot:**
+  listing 1 (the live v4 realm) created, verification requested
+  through the public queue and admin-verified, buyer funded,
+  `Buy` held exactly 10,000,000 ugnot in escrow, and
+  `ConfirmReceipt` paid the seller **9,800,000 ugnot**
+  (518,912,500 → 528,712,500) with the 200,000 ugnot fee retained,
+  followed by a proof-of-transaction 5-star review. Two seeded active
+  listings and one pending verification request remain visible for
+  browsing. Full receipts: `live-escrow-v5/`. This is a demo between
+  wallets we control, not a third-party sale.
+- Earlier live versions remain on-chain for comparison: v4
+  `realmbazaar4/market` (escrow also proven), v3, v2, and superseded
+  v1 (first-caller `ClaimAdmin` could be front-run; do not use).
+  Use v5.
 
 ## Why
 
@@ -137,7 +134,7 @@ buyer knows the window up front. The clock is block time
 (`time.Now()`), not block height — Onyx block duration is not a
 calendar promise. **The deployed v2 package predates this**: on v2
 there is still no deadline and a silent buyer locks funds until
-someone acts. The timeout ships in v3 and v4 (`realmbazaar4/market` is the official live path). A dispute must be opened before the deadline; at or after it, the timeout claim is the applicable path.
+someone acts. The timeout ships in v3 and v4 (`realmbazaar5/market` is the official live path). A dispute must be opened before the deadline; at or after it, the timeout claim is the applicable path.
 
 ### Fee
 
@@ -194,7 +191,11 @@ The realm renders its own UI as Markdown — no separate frontend:
 | `page/<n>` | Home page n, newest first (v4; v2 renders all listings on one page) |
 | `listing/<id>` | Detail: path, price, fee split, verification note, buy instructions, transaction history |
 | `tx/<id>` | Transaction: status, escrow amount, dispute + reviews |
-| `user/<address>` | Open escrows for one address (as buyer or seller), grouped Active / Disputed / Timed out (v4) |
+| `active` / `verified` | Discovery: buyable listings / admin-checked active listings (v5) |
+| `category/<name>` | One category, newest first (v5) |
+| `seller/<address>` | Seller storefront: reputation + listings (v5) |
+| `verification-queue` | Public queue of pending admin checks (v5) |
+| `user/<address>` | Open escrows for one address (as buyer or seller), grouped Active / Disputed / Timed out |
 | `stats` | Listings, sold count, released volume, escrow held, fees, admin |
 | `guide` | How to sell/buy, the 2% fee, and the verification warning |
 
@@ -234,12 +235,12 @@ cd r/market
 gno fmt -w . && gno lint . && gno test -v .
 ```
 
-Latest local run (14 Dec 2026, gno v1.8.0): **44 passed, 0 failed**
+Latest local run (14 Dec 2026, gno v1.8.0): **46 passed, 0 failed**
 (`ok . 15.68s`), `gno fmt` and `gno lint` clean. That is the
-deployed v4 package in `deploy-v4/`; deployed v3 was 42/42 and v2
+deployed v5 package in `deploy-v5/`; deployed v4 was 44/44, v3 42/42 and v2
 was 36/36.
 
-44 tests in `r/market/market_test.gno` cover: listing validation
+46 tests in `r/market/market_test.gno` cover: listing validation
 (price, empty fields, bad path), admin claim-once, verify-only-admin,
 search + category filter, fee math, buy with exact send and rejection
 of under/over/wrong-denom/no send, double-buy and cancelled-listing
@@ -261,7 +262,10 @@ v4 adds: English Render strings asserted exactly (including the
 production verification sentence), the `user/<address>` escrow view,
 newest-first Render pagination, and audit round 3 (dispute at the
 deadline rejected, same-seller relist after sale rejected, canonical
-path/category validation, O(1) counters and fee accounting).
+path/category validation, O(1) counters and fee accounting). v5 adds:
+verification-queue lifecycle (seller-only, one pending, cleared on
+verify), `UpdatePrice` authorization + escrow price snapshot,
+discovery/storefront Render routes, and the `AuditTotals` invariant.
 
 Two v1.8.0 testing notes that cost us time, left here for the next
 person: `testing.SetRealm` must be called directly in the test body
@@ -290,7 +294,7 @@ Step by step (verified 13 Dec 2026 with gno v1.8.0):
    ```sh
    cd gnome-marketplace/r/market
    ```
-3. Run the test suite first — expect **44 passed, 0 failed**:
+3. Run the test suite first — expect **46 passed, 0 failed**:
 
    ```sh
    gno fmt -w . && gno lint . && gno test -v .
@@ -315,7 +319,7 @@ Step by step (verified 13 Dec 2026 with gno v1.8.0):
    - A listing: http://127.0.0.1:8898/r/realmbazaar/market:listing/1
      (a clean "Listing not found" until someone creates listing 1)
 
-   All of these returned HTTP 200 with the English v4 strings
+   All of these returned HTTP 200 with the English v5 strings
    in our check.
 6. To exercise calls locally, use the `gnokey maketx call` shape
    under "Calling it" with `-pkgpath "gno.land/r/realmbazaar/market"`,
@@ -329,13 +333,17 @@ Step by step (verified 13 Dec 2026 with gno v1.8.0):
 
 ## Layout
 
-- `r/market/market.gno` — the v4 realm (hardening + escrow timeout + pagination + English Render + `user/<address>` escrow view + events/counters); stdlib only
-- `r/market/market_test.gno` — 44 tests
+- `r/market/market.gno` — the v5 realm (v4 + verification queue + discovery/storefront routes + `UpdatePrice` + `AuditTotals`); stdlib only
+- `r/market/market_test.gno` — 46 tests
 - `deploy/` — the exact v1 package that was broadcast + deploy log
 - `deploy-v2/` — the exact v2 package that was broadcast + redeploy notes
 - `deploy-v3/` — the exact v3 package that was broadcast + redeploy notes
 - `deploy-v4/` — the exact v4 package that was broadcast + deploy notes
+- `deploy-v5/` — the exact v5 package that was broadcast + deploy notes
 - `live-escrow-v4/` — v4 live escrow receipts
+- `live-escrow-v5/` — v5 live escrow receipts
+- `DEMO.md` — reproducible five-minute walkthrough
+- `LICENSE` — MIT
 - `SECURITY.md` — audit findings, fixes, and known limitations
 
 Stdlib-only is deliberate for now: this build environment could not
@@ -350,7 +358,7 @@ imports nothing beyond the standard library. It also avoids `fmt`
    full live escrow run~~ Done 14 Dec 2026 on v3 — see Status.
 2. Demo video (script already written, screen-only + narration).
 3. ~~Deploy the English candidate and switch the official path~~
-   Done: v4 deployed and live on Onyx 14 Dec, escrow proven; v4 is
+   Done: v5 deployed and live on Onyx 14 Dec, escrow proven; v5 is
    the official path and the version to deploy to mainnet.
 4. **Multisig/DAO dispute admin** — the mitigation for today's
    single hardcoded admin, in two steps. First, point the admin at
@@ -362,10 +370,9 @@ imports nothing beyond the standard library. It also avoids `fmt`
    a public verification queue. The escrow rules do not change in
    either step: funds still leave only to that transaction's buyer
    (refund) or seller (release), never to the admin.
-5. An on-chain **Request Verification** queue (sellers request a
-   check, the admin/panel works the queue publicly instead of
-   off-chain messages). Deliberately not in v4:
-   new state plus spam controls deserve their own audit round.
+5. ~~An on-chain **Request Verification** queue~~ Done in v5:
+   sellers request a check, the queue is public at
+   `verification-queue`, one pending request per listing.
 6. Categories beyond the current free-form tag (normalized to
    lowercase; suggested: `defi`, `social`, `tooling`, `governance`,
    `game`), and counters/indexes for the aggregates that still
@@ -385,13 +392,13 @@ imports nothing beyond the standard library. It also avoids `fmt`
   (`gno.land/r/g1.../...`) are enforced. Named listings rely on admin
   verification.
 - **No escrow timeout on v2.** A silent buyer locks funds
-  until they act or a dispute is settled. Fixed in v3/v4
-  (14-day `ClaimEscrowTimeout`) — use v4. Even with the
+  until they act or a dispute is settled. Fixed in v3/v4/v5
+  (14-day `ClaimEscrowTimeout`) — use v5. Even with the
   timeout, a buyer who sleeps through the whole 14 days without
   disputing loses the escrow — that is the stated trade-off, shown in
   `guide` before they buy.
 - **Some aggregates still iterate.** `SoldCount` and `EscrowHeld`
-  are O(1) counters in v4 and Render/search output is paginated, but
+  are O(1) counters since v4 and Render/search output is paginated, but
   `SellerReputation`, duplicate-listing checks, and deep search pages
   still scan records. Indexes are the next step at larger scale.
 - **Single admin** (see above).

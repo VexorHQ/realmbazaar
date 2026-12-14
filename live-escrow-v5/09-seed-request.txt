@@ -1,0 +1,30 @@
+Enter password.
+GAS WANTED: 20000000
+GAS USED:   2758357
+HEIGHT:     0
+EVENTS:     []
+INFO:       vm.version=v1.8.1-rc.1, suggested gas-wanted (gas used + 5%): 2896275
+TX HASH:    
+--= Error =--
+Data: a verification request is already pending for this listing
+Msg Traces:
+    0  /__w/gno/gno/tm2/pkg/errors/errors.go:103 - deliver transaction failed: log:msg:0,success:false,log:--= Error =--
+Data: errors.FmtError{format:"a verification request is already pending for this listing", args:[]interface {}(nil)}
+Msg Traces:
+    0  github.com/gnolang/gno/tm2/pkg/errors/errors.go:103 - VM panic: a verification request is already pending for this listing
+Stacktrace:
+panic: a verification request is already pending for this listing
+RequestVerification at gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market/market.gno:692
+
+
+Stack Trace:
+    0  github.com/gnolang/gno/tm2/pkg/errors/errors.go:88
+    1  github.com/gnolang/gno/tm2/pkg/errors/errors.go:103
+    2  github.com/gnolang/gno/gno.land/pkg/sdk/vm/keeper.go:1567
+    3  github.com/gnolang/gno/gno.land/pkg/sdk/vm/keeper.go:1521
+    4  runtime/panic.go:783
+    5  github.com/gnolang/gno/gnovm/pkg/gnolang/machine.go:1891
+... 28 more lines elided,events:[]
+--= /Error =--
+
+

@@ -1,8 +1,8 @@
 # RealmBazaar — judging map
 
-One version to evaluate: **v4 live on Onyx**
-`gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar4/market`
-· https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar4/market
+One version to evaluate: **v5 live on Onyx**
+`gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market`
+· https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market
 · video https://youtu.be/bHLVi-gFOAA · repo https://github.com/VexorHQ/realmbazaar
 
 ## Technical quality (40%)
@@ -11,16 +11,19 @@ One version to evaluate: **v4 live on Onyx**
   14-day timeout (disputes must open before the deadline),
   proof-of-transaction reviews and seller reputation, search/category,
   pagination, newest-first Render, `user/<address>` escrow view,
-  lifecycle events, O(1) sold/escrow counters.
+  lifecycle events, O(1) sold/escrow counters, public verification
+  queue, seller `UpdatePrice`, `AuditTotals` invariant getter.
 - Three audit rounds (`SECURITY.md`): admin front-running, namespace
   ownership, duplicate/same-seller-resale, Markdown injection, getter
   copy isolation, fee overflow, timeout boundary, late-dispute freeze.
-- 44/44 tests green; live escrow proven on v4 with TX hashes and exact
-  balances (`live-escrow-v4/LIVE-ESCROW.md`).
+- 46/46 tests green; live escrow proven on v5 with TX hashes and exact
+  balances (`live-escrow-v5/LIVE-ESCROW.md`).
 
 ## User appeal (20%)
 - Finished realms are tradable today only OTC with payment up front.
-  RealmBazaar gives discovery (search/category/newest), a verification
+  RealmBazaar gives discovery (`active`/`verified`/`category/<name>`
+  routes, seller storefronts, search/newest), a public verification
+  queue, a verification
   mark with an on-chain note, reputation that cannot be bought, and
   payment that only moves on confirmation, dispute settlement, or the
   disclosed deadline. Sellers get a public storefront; buyers see fee,
@@ -34,8 +37,9 @@ One version to evaluate: **v4 live on Onyx**
 
 ## Documentation & demo (20%)
 - README (architecture, trust model, how to run locally, limitations),
-  SECURITY.md (audit rounds), MAINNET-RUNBOOK.md, live receipts, and a
-  62-second English demo video.
+  DEMO.md (reproducible walkthrough), SECURITY.md (audit rounds),
+  MAINNET-RUNBOOK.md, LICENSE (MIT), live receipts, and a 62-second
+  English demo video.
 
 ## Honest limits
 Verification is admin-checked (a realm cannot HTTP-fetch), escrow

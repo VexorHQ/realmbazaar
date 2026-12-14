@@ -89,3 +89,18 @@ protection.
 44/44 tests green. Live v4 escrow: 10,000,000 ugnot held, then
 9,800,000 paid to seller and 200,000 fee retained (receipts in
 `live-escrow-v4/`; demo between wallets we control).
+
+## Added in v5 (live 14 Dec 2026)
+
+Verification queue (`RequestVerification`): seller-only, direct user
+call, active + unverified listings only, one pending request per
+listing, message length-capped, cleared on verify and on cancel —
+no stale queue entries. `UpdatePrice`: seller-only, active listings
+only, same price bounds as creation; escrow snapshots the price at
+`Buy`, so repricing can never alter a funded transaction.
+Discovery/storefront Render routes are read-only, escape all user
+text, and bound rows to `maxPageLimit`. `AuditTotals` is a read-only
+invariant (open escrow sum vs counter); it scans transactions, so it
+is an audit tool, not a hot path. 46/46 tests green. Live v5 escrow:
+10,000,000 ugnot held, 9,800,000 paid to seller, 200,000 fee retained
+(receipts in `live-escrow-v5/`; demo between wallets we control).
