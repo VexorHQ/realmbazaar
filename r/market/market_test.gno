@@ -1321,3 +1321,46 @@ func itoaTest(n int) string {
 	}
 	return digits
 }
+
+func TestDeliveryRevokePriceFilter(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(adminAddr))
+	ClaimAdmin(cross(cur))
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	makeListingFull("gno.land/r/demo/cheap", "Cheap Realm", "Cheap.", "tools", 100, cur)
+	RequestVerification(cross(cur), id, "check")
+	testing.SetRealm(testing.NewUserRealm(adminAddr))
+	VerifyListing(cross(cur), id, "live")
+	expectAbort(t, "already verified", func() { VerifyListing(cross(cur), id, "again") })
+	RevokeVerification(cross(cur), id)
+	if GetListing(id).Verified {
+		t.Fatalf("revoke failed")
+	}
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	RequestVerification(cross(cur), id, "recheck")
+	page, _ := ListingsByPricePage(1000, 20000, 0, 50)
+	if len(page) != 1 || page[0].ID != id {
+		t.Fatalf("price filter wrong %d", len(page))
+	}
+	if !strings.Contains(Render("price/1000-20000"), "Escrow Sederhana") {
+		t.Fatalf("price render failed")
+	}
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 10000, cur)
+	if len(PendingVerificationRequests()) != 0 {
+		t.Fatalf("queue must clear on buy")
+	}
+	expectAbort(t, "only the seller", func() { MarkDelivered(cross(cur), txID, "done") })
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	MarkDelivered(cross(cur), txID, "handover complete")
+	expectAbort(t, "already marked", func() { MarkDelivered(cross(cur), txID, "again") })
+	if GetTransaction(txID).DeliveredUnix == 0 || !strings.Contains(Render("tx/"+itoaTest(txID)), "handover complete") {
+		t.Fatalf("delivery not recorded/rendered")
+	}
+	// Delivery does not release funds.
+	if GetTransaction(txID).Status != txEscrow {
+		t.Fatalf("delivery must not release escrow")
+	}
+}

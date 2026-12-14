@@ -4,8 +4,8 @@ Five minutes, one realm, no frontend. Everything below runs against
 the live Onyx deployment; the same steps work locally with `gnodev`
 (see README "Run it locally").
 
-Live realm (v5):
-https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market
+Live realm (v6):
+https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market
 
 ## 1. Browse (no wallet needed)
 
@@ -24,7 +24,7 @@ Open the realm home, then:
 
 ```sh
 gnokey maketx call \
-  -pkgpath "gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market" \
+  -pkgpath "gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market" \
   -func "CreateListing" \
   -args "gno.land/r/<you>/<your-realm>" -args "My realm" \
   -args "What it does" -args "tools" -args "10000000" \
@@ -71,7 +71,7 @@ seller storefront.
 
 ## Proof already on-chain
 
-`live-escrow-v5/` records the full run on v5 (listing →
+`live-escrow-v6/` records the full run on v6 (listing →
 verification request → verify → buy → confirm → review) with TX
 hashes and exact balances. It ran between wallets we control — a
 demo, not third-party adoption. Verification is admin-checked,

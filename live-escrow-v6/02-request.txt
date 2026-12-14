@@ -1,0 +1,14 @@
+Enter password.
+(1 int)
+
+
+OK!
+GAS WANTED: 20000000
+GAS USED:   4088055
+HEIGHT:     1854212
+STORAGE DELTA:  1584 bytes
+STORAGE FEE:    158400ugnot
+TOTAL TX COST:  1158400ugnot
+EVENTS:     [{"type":"VerificationRequested","attrs":[{"key":"requestID","value":"1"},{"key":"listingID","value":"1"}],"pkg_path":"gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market"},{"bytes_delta":1584,"fee_delta":{"denom":"ugnot","amount":158400},"pkg_path":"gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market"}]
+INFO:       
+TX HASH:    Jd6WV+V04AY0v0sTcXowgfYGsXCERDka45FLkXZt6ug=

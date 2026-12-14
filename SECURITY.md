@@ -101,6 +101,9 @@ only, same price bounds as creation; escrow snapshots the price at
 Discovery/storefront Render routes are read-only, escape all user
 text, and bound rows to `maxPageLimit`. `AuditTotals` is a read-only
 invariant (open escrow sum vs counter); it scans transactions, so it
-is an audit tool, not a hot path. 46/46 tests green. Live v5 escrow:
+is an audit tool, not a hot path. 47/47 tests green. Live v6 escrow:
 10,000,000 ugnot held, 9,800,000 paid to seller, 200,000 fee retained
-(receipts in `live-escrow-v5/`; demo between wallets we control).
+(receipts in `live-escrow-v6/`; demo between wallets we control).
+
+## Audit round 4 (v6)
+Sibling-function check: `UpdatePrice`/`MarkDelivered` require direct user calls; `VerifyListing` rejects already-verified; Buy clears pending verification queue (stale queue bug fixed); delivery marking cannot release funds; revoke only active verified listings. Live v6 escrow receipts in `live-escrow-v6/`.

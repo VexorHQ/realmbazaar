@@ -1,8 +1,8 @@
 # RealmBazaar — judging map
 
-One version to evaluate: **v5 live on Onyx**
-`gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market`
-· https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar5/market
+One version to evaluate: **v6 live on Onyx**
+`gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market`
+· https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market
 · video https://youtu.be/bHLVi-gFOAA · repo https://github.com/VexorHQ/realmbazaar
 
 ## Technical quality (40%)
@@ -16,8 +16,8 @@ One version to evaluate: **v5 live on Onyx**
 - Three audit rounds (`SECURITY.md`): admin front-running, namespace
   ownership, duplicate/same-seller-resale, Markdown injection, getter
   copy isolation, fee overflow, timeout boundary, late-dispute freeze.
-- 46/46 tests green; live escrow proven on v5 with TX hashes and exact
-  balances (`live-escrow-v5/LIVE-ESCROW.md`).
+- 47/47 tests green; live escrow proven on v5 with TX hashes and exact
+  balances (`live-escrow-v6/LIVE-ESCROW.md`).
 
 ## User appeal (20%)
 - Finished realms are tradable today only OTC with payment up front.

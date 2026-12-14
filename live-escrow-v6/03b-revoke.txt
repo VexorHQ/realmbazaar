@@ -1,0 +1,14 @@
+Enter password.
+
+
+
+OK!
+GAS WANTED: 20000000
+GAS USED:   3759322
+HEIGHT:     1854216
+STORAGE DELTA:  -25 bytes
+STORAGE REFUND: 2500ugnot
+TOTAL TX COST:  997500ugnot
+EVENTS:     [{"type":"ListingVerificationRevoked","attrs":[{"key":"listingID","value":"1"}],"pkg_path":"gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market"},{"bytes_delta":-25,"fee_refund":{"denom":"ugnot","amount":2500},"pkg_path":"gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market","refund_withheld":false}]
+INFO:       
+TX HASH:    NlXCsjVtGGijJTuy6S3XXEq1FbdpdnXV3m80alzXd4c=

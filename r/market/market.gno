@@ -130,6 +130,9 @@ type Transaction struct {
 	// + escrowTimeoutSeconds). Lewat tenggat + status masih escrow
 	// (bukan dispute) = dana boleh cair ke penjual.
 	DeadlineUnix int64
+	// Delivery acknowledgement: seller records off-chain handover.
+	DeliveredUnix int64
+	DeliveryNote  string
 }
 
 // Review — satu ulasan dari satu pihak untuk satu transaksi.
@@ -715,6 +718,9 @@ func PendingVerificationRequests() []*VerificationRequest {
 // listings are frozen; escrow always snapshots the price at Buy, so a
 // price change can never alter a funded transaction.
 func UpdatePrice(cur realm, listingID int, newPriceUgnot int64) {
+	if !cur.Previous().IsUserCall() {
+		panic("UpdatePrice is only allowed via a direct user call")
+	}
 	l := mustListing(listingID)
 	if cur.Previous().Address() != l.Seller {
 		panic("only the seller of this listing can update its price")
@@ -765,6 +771,74 @@ func AuditTotals() (openEscrowSum int64, escrowHeldCounter int64, consistent boo
 	return openEscrowSum, escrowHeld, openEscrowSum == escrowHeld
 }
 
+// ListingsByPricePage — active listings in a price range, paginated.
+func ListingsByPricePage(minPrice, maxPrice int64, offset, limit int) ([]*Listing, bool) {
+	offset, limit = clampPage(offset, limit)
+	out := []*Listing{}
+	if maxPrice < minPrice {
+		return out, false
+	}
+	seen := 0
+	for _, id := range listingIDs {
+		l := listings[id]
+		if l.Status != listingActive || l.PriceUgnot < minPrice || l.PriceUgnot > maxPrice {
+			continue
+		}
+		if seen >= offset && len(out) < limit {
+			out = append(out, copyListing(l))
+		}
+		seen++
+		if seen > offset+limit {
+			return out, true
+		}
+	}
+	return out, false
+}
+
+// RevokeVerification — admin removes a verification mark (e.g. the
+// realm changed after checking). Seller may request verification again.
+func RevokeVerification(cur realm, id int) {
+	mustAdmin(cur)
+	l := mustListing(id)
+	if l.Status != listingActive {
+		panic("only an active listing can have verification revoked")
+	}
+	if !l.Verified {
+		panic("listing is not verified")
+	}
+	l.Verified = false
+	l.VerifyNote = ""
+	chain.Emit("ListingVerificationRevoked", "listingID", strconv.Itoa(id))
+}
+
+// MarkDelivered — seller records that off-chain handover is done.
+// This does not release funds: buyer still confirms, disputes, or the
+// disclosed deadline applies. It gives disputes a timestamped record.
+func MarkDelivered(cur realm, txID int, note string) {
+	if !cur.Previous().IsUserCall() {
+		panic("MarkDelivered is only allowed via a direct user call")
+	}
+	tx := mustTx(txID)
+	if cur.Previous().Address() != tx.Seller {
+		panic("only the seller of this transaction can mark delivery")
+	}
+	if tx.Status != txEscrow {
+		panic("delivery can only be marked while funds are held in escrow")
+	}
+	if tx.DeliveredUnix != 0 {
+		panic("delivery already marked")
+	}
+	if strings.TrimSpace(note) == "" {
+		panic("delivery note must not be empty")
+	}
+	if len(note) > maxNoteLen {
+		panic("delivery note too long")
+	}
+	tx.DeliveredUnix = time.Now().Unix()
+	tx.DeliveryNote = strings.TrimSpace(note)
+	chain.Emit("DeliveryMarked", "transactionID", strconv.Itoa(txID))
+}
+
 // VerifyListing — admin menandai listing terverifikasi + catatan hasil
 // ceknya (path live di Onyx, fungsi yang dijanjikan ada). Ceknya manual
 // oleh admin — realm tidak bisa fetch HTTP sendiri.
@@ -775,6 +849,9 @@ func VerifyListing(cur realm, id int, note string) {
 	// ditambah/diubah sesudah listing terjual atau dibatalkan.
 	if l.Status != listingActive {
 		panic("only an active listing can be verified")
+	}
+	if l.Verified {
+		panic("listing is already verified")
 	}
 	if strings.TrimSpace(note) == "" {
 		panic("verification note must not be empty")
@@ -826,6 +903,11 @@ func Buy(cur realm, listingID int) int {
 	}
 	transactionIDs = append(transactionIDs, id)
 	l.Status = listingSold
+	for _, rid := range verifyReqIDs {
+		if verifyRequests[rid].ListingID == listingID {
+			verifyRequests[rid].Pending = false
+		}
+	}
 	soldCount++
 	escrowHeld = addSaturating(escrowHeld, l.PriceUgnot)
 	chain.Emit("EscrowFunded", "transactionID", strconv.Itoa(id), "listingID", strconv.Itoa(listingID), "buyer", buyer.String(), "amountUgnot", strconv.FormatInt(l.PriceUgnot, 10))
@@ -1152,6 +1234,19 @@ func Render(path string) string {
 		return renderFiltered("Category: "+cat, func(l *Listing) bool { return strings.ToLower(l.Category) == cat })
 	case strings.HasPrefix(path, "seller/"):
 		return renderSeller(path[len("seller/"):])
+	case strings.HasPrefix(path, "price/"):
+		parts := strings.Split(path[len("price/"):], "-")
+		if len(parts) != 2 {
+			return "# Price filter\n\nUse `price/<min>-<max>` in ugnot.\n"
+		}
+		minP, err1 := strconv.ParseInt(parts[0], 10, 64)
+		maxP, err2 := strconv.ParseInt(parts[1], 10, 64)
+		if err1 != nil || err2 != nil || minP < 0 || maxP < minP {
+			return "# Price filter\n\nUse `price/<min>-<max>` in ugnot.\n"
+		}
+		return renderFiltered("Active listings "+parts[0]+"-"+parts[1]+" ugnot", func(l *Listing) bool {
+			return l.Status == listingActive && l.PriceUgnot >= minP && l.PriceUgnot <= maxP
+		})
 	case path == "verification-queue":
 		return renderVerificationQueue()
 	case path == "stats":
@@ -1173,7 +1268,7 @@ func Render(path string) string {
 	case strings.HasPrefix(path, "user/"):
 		return renderUser(path[len("user/"):])
 	default:
-		return "# RealmBazaar\n\nUnknown route: " + escCell(path) + "\n\nAvailable routes: home (empty), `page/<n>`, `active`, `verified`, `category/<name>`, `seller/<address>`, `verification-queue`, `listing/<id>`, `tx/<id>`, `user/<address>`, `stats`, `guide`.\n"
+		return "# RealmBazaar\n\nUnknown route: " + escCell(path) + "\n\nAvailable routes: home (empty), `page/<n>`, `active`, `verified`, `category/<name>`, `seller/<address>`, `price/<min>-<max>`, `verification-queue`, `listing/<id>`, `tx/<id>`, `user/<address>`, `stats`, `guide`.\n"
 	}
 }
 
@@ -1219,7 +1314,7 @@ func renderHome(page int) string {
 	}
 	out += "\n"
 	out += "\nOpen a listing: `listing/<id>`. Unverified listings can still be bought, but check the realm path yourself before paying — admin verification is not a guarantee that a realm is 100% safe.\n"
-	out += "\nSee also: `active` · `verified` · `category/<name>` · `seller/<address>` · `verification-queue` · `user/<address>` (your open escrows) · `stats` · `guide`.\n"
+	out += "\nSee also: `active` · `verified` · `category/<name>` · `seller/<address>` · `price/<min>-<max>` · `verification-queue` · `user/<address>` (your open escrows) · `stats` · `guide`.\n"
 	return out
 }
 
@@ -1286,6 +1381,9 @@ func renderTx(id int) string {
 		out += "- Escrow deadline (unix): " + strconv.FormatInt(tx.DeadlineUnix, 10) + " — after that deadline, if the buyer has neither confirmed nor opened a dispute, the funds are released to the seller via `ClaimEscrowTimeout`. Opening a dispute freezes the deadline.\n"
 	}
 	out += "- Marketplace fee (" + strconv.Itoa(feePercent) + "%): " + strconv.FormatInt(tx.FeeUgnot, 10) + " ugnot\n"
+	if tx.DeliveredUnix != 0 {
+		out += "- Seller marked delivery (unix): " + strconv.FormatInt(tx.DeliveredUnix, 10) + " — " + escCell(tx.DeliveryNote) + ". Funds still release only on buyer confirmation, dispute settlement, or the deadline.\n"
+	}
 	if tx.Status == txReleased {
 		out += "- Seller received: " + strconv.FormatInt(tx.AmountUgnot-tx.FeeUgnot, 10) + " ugnot\n"
 	}
@@ -1486,10 +1584,11 @@ func renderGuide() string {
 	out += "## For sellers\n\n"
 	out += "1. Call `CreateListing` with the realm path (`gno.land/r/...`), title, description, category, and price in ugnot.\n"
 	out += "2. Request verification with `RequestVerification` (the public queue is at `verification-queue`), then wait for admin verification: an admin checks that your realm path is live and the promised functions exist, then marks the listing with a note.\n"
-	out += "3. When someone buys, the funds are held in escrow. They are released to you (price minus the 2% fee) after the buyer confirms, after an admin settles a dispute in your favor, or after the 14-day escrow deadline if the buyer stays silent (`ClaimEscrowTimeout`).\n"
-	out += "4. A listing can be cancelled with `CancelListing` — only before anyone buys it.\n\n"
+	out += "3. After handover, record it with `MarkDelivered` (timestamped note; funds still release only on buyer confirmation, dispute settlement, or the deadline).\n"
+	out += "4. When someone buys, the funds are held in escrow. They are released to you (price minus the 2% fee) after the buyer confirms, after an admin settles a dispute in your favor, or after the 14-day escrow deadline if the buyer stays silent (`ClaimEscrowTimeout`).\n"
+	out += "5. A listing can be cancelled with `CancelListing` — only before anyone buys it.\n\n"
 	out += "## For buyers\n\n"
-	out += "1. Browse the home page (or search by keyword/category with the query functions), then open `listing/<id>`. Your own open escrows are listed at `user/<address>`.\n"
+	out += "1. Browse the home page, `active`, `verified`, `category/<name>`, or `price/<min>-<max>`, then open `listing/<id>`. Your own open escrows are listed at `user/<address>`.\n"
 	out += "2. Check the verification status and the 2% fee before paying. Unverified listings can still be bought, but open the realm path and read the code yourself first.\n"
 	out += "3. Buy with `Buy`, sending exactly the price in ugnot with `-send`. The funds are held in escrow in this realm — they do not go straight to the seller.\n"
 	out += "4. Check the realm you bought. If it matches the description, call `ConfirmReceipt` and the funds are released to the seller. If not, call `OpenDispute` with your reason; the seller can respond, and an admin decides (full refund or release to the seller).\n"
