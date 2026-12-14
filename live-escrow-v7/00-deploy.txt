@@ -1,0 +1,10 @@
+Enter password.
+
+OK!
+GAS WANTED: 95000000
+GAS USED:   88350106
+HEIGHT:     1854371
+EVENTS:     []
+INFO:       
+TX HASH:    O4kVeoz/7Q0TJvOcz1M2xnpamaZewmX0H6MaL8oWmkM=
+PKGPATH:    gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar7/market

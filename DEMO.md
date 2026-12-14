@@ -5,7 +5,7 @@ the live Onyx deployment; the same steps work locally with `gnodev`
 (see README "Run it locally").
 
 Live realm (v6):
-https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market
+https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar7/market
 
 ## 1. Browse (no wallet needed)
 
@@ -24,7 +24,7 @@ Open the realm home, then:
 
 ```sh
 gnokey maketx call \
-  -pkgpath "gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market" \
+  -pkgpath "gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar7/market" \
   -func "CreateListing" \
   -args "gno.land/r/<you>/<your-realm>" -args "My realm" \
   -args "What it does" -args "tools" -args "10000000" \
@@ -71,8 +71,12 @@ seller storefront.
 
 ## Proof already on-chain
 
-`live-escrow-v6/` records the full run on v6 (listing →
+`live-escrow-v7/` records the full run on v6 (listing →
 verification request → verify → buy → confirm → review) with TX
 hashes and exact balances. It ran between wallets we control — a
 demo, not third-party adoption. Verification is admin-checked,
 escrow holds payment only, and realm handover is off-chain.
+
+v7 offer path: `MakeOffer` on a listing, seller `AcceptOffer` (listing reserved
+3 days at the offer price), reserved buyer `Buy` with exact send, then confirm.
+See `offers/<listing-id>` and `lifecycle` Render routes.

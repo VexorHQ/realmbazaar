@@ -1,0 +1,9 @@
+Enter password.
+
+OK!
+GAS WANTED: 2000000
+GAS USED:   934644
+HEIGHT:     1854387
+EVENTS:     [{"from":"g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h","to":"g1zmhwr8rvn7jnsa8ttvst5fqfnvk64hxk3agl2t","coins":[{"denom":"ugnot","amount":12000000}]}]
+INFO:       
+TX HASH:    lEkKYUHS7EF4UgySILjs/zPG33o3Q8mJMyOWFoSRw3I=

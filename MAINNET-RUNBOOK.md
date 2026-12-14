@@ -4,13 +4,13 @@
 - Screening SUBMITTED: DoraHacks Build 54285, Under Review, updated
   14 Dec with v5 (Build update to v5 pending parent). Video public: https://youtu.be/bHLVi-gFOAA.
   Repo: github.com/VexorHQ/realmbazaar
-- Onyx v5 `realmbazaar6/market` is LIVE (deploy TX
+- Onyx v5 `realmbazaar7/market` is LIVE (deploy TX
   `N56u9L6IpJkR8W2QgT5dmBGIHZpaBSuuSvxVGNZ2Ad0=`, height 1853994) and
-  escrow is proven end-to-end on v5 (`live-escrow-v6/`): 10 GNOT held,
+  escrow is proven end-to-end on v5 (`live-escrow-v7/`): 10 GNOT held,
   9.8 GNOT to seller, 0.2 GNOT fee retained, review recorded,
-  verification queue + discovery routes live. 47/47 tests green.
+  verification queue + discovery routes live. 49/49 tests green.
   v6 is the official path and the exact package to deploy to
-  mainnet (`deploy-v6/market/`).
+  mainnet (`deploy-v7/market/`).
 - Screening batch: cutoff 16 Dec 08:00 WIB, GNOT ($500) sent
   16 Dec 20:00 WIB to passing builders. Deadline 18 Dec 08:00 WIB.
   Mainnet deployment is mandatory for judging eligibility.
@@ -23,9 +23,9 @@ far under the $500 grant. Do NOT buy GNOT out of pocket.
 
 1. Confirm balance via a mainnet RPC (independent endpoint,
    not a stale explorer): `gnokey query bank/balances/<addr>`.
-2. Deploy the exact v6 package from `deploy-v6/market/`:
+2. Deploy the exact v6 package from `deploy-v7/market/`:
    `gnokey maketx addpkg -pkgpath gno.land/r/<addr>/realmbazaar/market
-   -pkgdir ./deploy-v6/market -gas-fee 1000000ugnot -gas-wanted 80000000
+   -pkgdir ./deploy-v7/market -gas-fee 1000000ugnot -gas-wanted 80000000
    -broadcast -chainid <mainnet-chain-id> -remote <mainnet-rpc>
    realmbazaar-deployer`
    (exact chain-id/RPC from docs.gno.land at deploy time;

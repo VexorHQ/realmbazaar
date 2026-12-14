@@ -6,13 +6,13 @@ payment held in escrow inside the realm until the buyer confirms.
 Built for the Gnome Tavern Hackathon 2026 (DoraHacks × Gno.land).
 Independent entry — not affiliated with or endorsed by Gno.land.
 
-## Status (14 Dec 2026) — v6 LIVE on Onyx, escrow proven end-to-end
+## Status (14 Dec 2026) — v7 LIVE on Onyx, escrow proven end-to-end
 
-- **Official path is v6, `live`** (`vm/qpkgmeta_json` status `live`,
+- **Official path is v7, `live`** (`vm/qpkgmeta_json` status `live`,
   checked 14 Dec 2026 via the Hazen Onyx RPC):
-  - Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market`
-  - Deploy (addpkg) TX: `b35Eib3xQQnle7E709KfNxTVO8gBf545i7l2hAb7JMI=`, height 1854185
-  - Web: https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar6/market
+  - Realm path: `gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar7/market`
+  - Deploy (addpkg) TX: `O4kVeoz/7Q0TJvOcz1M2xnpamaZewmX0H6MaL8oWmkM=`, height 1854371
+  - Web: https://onyx.testnets.gno.land/r/g1jmflhjjdt0jgdkfay048sg5uhjmmwkr6xhkn7h/realmbazaar7/market
   - Demo video: https://youtu.be/bHLVi-gFOAA · Walkthrough: `DEMO.md`
   - v6 adds, on top of v5: seller `MarkDelivered` delivery acknowledgement (timestamped note, does not release funds), admin `RevokeVerification`, price-range discovery (`price/<min>-<max>` + `ListingsByPricePage`), and queue cleanup on Buy. v5 added: a public on-chain **verification queue**
     (`RequestVerification` → `verification-queue` Render route, cleared
@@ -21,20 +21,20 @@ Independent entry — not affiliated with or endorsed by Gno.land.
     `seller/<address>` + `ListingsBySellerPage`), seller
     **`UpdatePrice`** (active only; escrow snapshots price at Buy),
     and an **`AuditTotals`** invariant getter (open escrow sum vs
-    counter, shown in `stats`). **47/47 tests green** (`gno fmt`,
+    counter, shown in `stats`). **49/49 tests green** (`gno fmt`,
     `gno lint`, `gno test`, gno v1.8.0).
-- **Live escrow run on v6 (14 Dec 2026), price 10,000,000 ugnot:**
+- **Live escrow run on v7 (ask 12,000,000, accepted offer 10,000,000) (14 Dec 2026), price 10,000,000 ugnot:**
   listing 1 (the live v5 realm) created, verification requested, verified, revoked, re-requested and re-verified, buyer funded, seller marked delivery,
   `Buy` held exactly 10,000,000 ugnot in escrow, and
   `ConfirmReceipt` paid the seller **9,800,000 ugnot**
-  (494,975,900 → 504,775,900) with the 200,000 ugnot fee retained,
+  (473,613,300 → 483,413,300) with the 200,000 ugnot fee retained,
   followed by a proof-of-transaction 5-star review. One seeded active listing and one pending verification request remain visible for
-  browsing. Full receipts: `live-escrow-v6/`. This is a demo between
+  browsing. Full receipts: `live-escrow-v7/`. This is a demo between
   wallets we control, not a third-party sale.
 - Earlier live versions remain on-chain for comparison: v5, v4
   `realmbazaar4/market` (escrow also proven), v3, v2, and superseded
   v1 (first-caller `ClaimAdmin` could be front-run; do not use).
-  Use v6.
+  Use v7.
 
 ## Why
 
@@ -132,7 +132,7 @@ buyer knows the window up front. The clock is block time
 (`time.Now()`), not block height — Onyx block duration is not a
 calendar promise. **The deployed v2 package predates this**: on v2
 there is still no deadline and a silent buyer locks funds until
-someone acts. The timeout ships in v3 and v4 (`realmbazaar6/market` is the official live path). A dispute must be opened before the deadline; at or after it, the timeout claim is the applicable path.
+someone acts. The timeout ships in v3 and v4 (`realmbazaar7/market` is the official live path). A dispute must be opened before the deadline; at or after it, the timeout claim is the applicable path.
 
 ### Fee
 
@@ -233,12 +233,12 @@ cd r/market
 gno fmt -w . && gno lint . && gno test -v .
 ```
 
-Latest local run (14 Dec 2026, gno v1.8.0): **47 passed, 0 failed**
+Latest local run (14 Dec 2026, gno v1.8.0): **49 passed, 0 failed**
 (`ok . 15.68s`), `gno fmt` and `gno lint` clean. That is the
-deployed v6 package in `deploy-v6/`; deployed v5 was 46/46, v4 44/44, v3 42/42 and v2
+deployed v6 package in `deploy-v7/`; deployed v5 was 46/46, v4 44/44, v3 42/42 and v2
 was 36/36.
 
-47 tests in `r/market/market_test.gno` cover: listing validation
+49 tests in `r/market/market_test.gno` cover: listing validation
 (price, empty fields, bad path), admin claim-once, verify-only-admin,
 search + category filter, fee math, buy with exact send and rejection
 of under/over/wrong-denom/no send, double-buy and cancelled-listing
@@ -292,7 +292,7 @@ Step by step (verified 13 Dec 2026 with gno v1.8.0):
    ```sh
    cd gnome-marketplace/r/market
    ```
-3. Run the test suite first — expect **47 passed, 0 failed**:
+3. Run the test suite first — expect **49 passed, 0 failed**:
 
    ```sh
    gno fmt -w . && gno lint . && gno test -v .
@@ -331,15 +331,15 @@ Step by step (verified 13 Dec 2026 with gno v1.8.0):
 
 ## Layout
 
-- `r/market/market.gno` — the v6 realm (v4 + verification queue + discovery/storefront routes + `UpdatePrice` + `AuditTotals`); stdlib only
-- `r/market/market_test.gno` — 47 tests
+- `r/market/market.gno` — the v7 realm (offers/reservation + lifecycle + v6: verification queue + discovery/storefront routes + `UpdatePrice` + `AuditTotals`); stdlib only
+- `r/market/market_test.gno` — 49 tests
 - `deploy/` — the exact v1 package that was broadcast + deploy log
 - `deploy-v2/` — the exact v2 package that was broadcast + redeploy notes
 - `deploy-v3/` — the exact v3 package that was broadcast + redeploy notes
 - `deploy-v4/` — the exact v4 package that was broadcast + deploy notes
-- `deploy-v6/` — the exact v6 package that was broadcast + deploy notes
+- `deploy-v7/` — the exact v6 package that was broadcast + deploy notes
 - `live-escrow-v4/` — v4 live escrow receipts
-- `live-escrow-v6/` — v6 live escrow receipts
+- `live-escrow-v7/` — v6 live escrow receipts
 - `DEMO.md` — reproducible five-minute walkthrough
 - `LICENSE` — MIT
 - `SECURITY.md` — audit findings, fixes, and known limitations

@@ -52,6 +52,8 @@ const feePercent = 2
 // height tidak dipakai karena durasi blok Onyx tidak dijamin konstan,
 // jadi "X blok" bukan tenggat kalender yang bisa dijanjikan ke pembeli.
 const escrowTimeoutSeconds int64 = 14 * 24 * 60 * 60
+const offerExpirySeconds int64 = 7 * 24 * 60 * 60
+const reservationSeconds int64 = 3 * 24 * 60 * 60
 
 // Pagination: ukuran halaman Render + batas limit getter berpaginasi.
 // Tanpa ini Render/search mengembalikan SEMUA listing — makin banyak
@@ -97,6 +99,13 @@ const (
 	txDisputed = "disputed"
 )
 
+const (
+	offerPending   = "pending"
+	offerAccepted  = "accepted"
+	offerRejected  = "rejected"
+	offerWithdrawn = "withdrawn"
+)
+
 // Status dispute.
 const (
 	disputeOpen     = "open"
@@ -115,6 +124,11 @@ type Listing struct {
 	Verified    bool
 	VerifyNote  string
 	Status      string
+	// Accepted-offer reservation: only this buyer may Buy until the
+	// reservation expires; price was set to the accepted offer amount.
+	ReservedBuyer     address
+	ReservedUntilUnix int64
+	AcceptedOfferID   int
 }
 
 // Transaction — satu pembelian, dananya ditahan escrow di realm.
@@ -155,6 +169,19 @@ type VerificationRequest struct {
 }
 
 // Dispute — sengketa atas satu transaksi, diputuskan admin.
+// Offer — a buyer's priced bid on an active listing. No funds move
+// until the seller accepts (reserving the listing for that buyer at
+// the offer price) and the buyer then calls Buy with exact send.
+type Offer struct {
+	ID          int
+	ListingID   int
+	Buyer       address
+	AmountUgnot int64
+	Message     string
+	Status      string
+	ExpiresUnix int64
+}
+
 type Dispute struct {
 	ID             int
 	TransactionID  int
@@ -176,11 +203,14 @@ var (
 	disputeIDs      []int
 	verifyRequests  = map[int]*VerificationRequest{}
 	verifyReqIDs    []int
+	offers          = map[int]*Offer{}
+	offerIDs        []int
 	nextListingID   int
 	nextTxID        int
 	nextReviewID    int
 	nextDisputeID   int
 	nextVerifyReqID int
+	nextOfferID     int
 	feesCollected   int64 // fee cair yang belum ditarik admin
 	totalFees       int64 // total fee sepanjang umur marketplace
 	totalVolume     int64 // jumlah ugnot dari transaksi yang cair (released)
@@ -448,6 +478,8 @@ func copyVerifyRequest(r *VerificationRequest) *VerificationRequest {
 }
 
 // Listings — semua listing, urut dibuat.
+func copyOffer(o *Offer) *Offer { c := *o; return &c }
+
 func Listings() []*Listing {
 	out := []*Listing{}
 	for _, id := range listingIDs {
@@ -672,6 +704,146 @@ func EscrowHeld() int64 { return escrowHeld }
 // for the admin check. One pending request per listing; the queue is
 // public (Render `verification-queue`) so verification work is visible
 // instead of happening in private messages.
+func reservationActive(l *Listing) bool {
+	return l.ReservedBuyer != "" && time.Now().Unix() < l.ReservedUntilUnix
+}
+
+func mustOffer(id int) *Offer {
+	o, ok := offers[id]
+	if !ok || o == nil {
+		panic("offer not found")
+	}
+	return o
+}
+
+// MakeOffer — buyer bids on an active listing. One pending offer per
+// buyer per listing; offers expire after 7 days. No funds move here.
+func MakeOffer(cur realm, listingID int, amountUgnot int64, message string) int {
+	if !cur.Previous().IsUserCall() {
+		panic("MakeOffer is only allowed via a direct user call")
+	}
+	l := mustListing(listingID)
+	if l.Status != listingActive {
+		panic("only an active listing can receive offers")
+	}
+	buyer := cur.Previous().Address()
+	if buyer == l.Seller {
+		panic("seller cannot offer on their own listing")
+	}
+	if amountUgnot <= 0 {
+		panic("offer amount must be more than 0 ugnot")
+	}
+	if amountUgnot > maxPriceUgnot {
+		panic("offer amount exceeds the maximum limit")
+	}
+	if len(message) > maxNoteLen {
+		panic("offer message too long")
+	}
+	for _, id := range offerIDs {
+		o := offers[id]
+		if o.ListingID == listingID && o.Buyer == buyer && o.Status == offerPending && time.Now().Unix() < o.ExpiresUnix {
+			panic("a pending offer from this buyer already exists for this listing")
+		}
+	}
+	nextOfferID++
+	id := nextOfferID
+	offers[id] = &Offer{ID: id, ListingID: listingID, Buyer: buyer, AmountUgnot: amountUgnot, Message: strings.TrimSpace(message), Status: offerPending, ExpiresUnix: time.Now().Unix() + offerExpirySeconds}
+	offerIDs = append(offerIDs, id)
+	chain.Emit("OfferMade", "offerID", strconv.Itoa(id), "listingID", strconv.Itoa(listingID), "buyer", buyer.String(), "amountUgnot", strconv.FormatInt(amountUgnot, 10))
+	return id
+}
+
+// WithdrawOffer — buyer retracts a pending offer.
+func WithdrawOffer(cur realm, offerID int) {
+	if !cur.Previous().IsUserCall() {
+		panic("WithdrawOffer is only allowed via a direct user call")
+	}
+	o := mustOffer(offerID)
+	if cur.Previous().Address() != o.Buyer {
+		panic("only the buyer who made this offer can withdraw it")
+	}
+	if o.Status != offerPending {
+		panic("only a pending offer can be withdrawn")
+	}
+	o.Status = offerWithdrawn
+	chain.Emit("OfferWithdrawn", "offerID", strconv.Itoa(offerID))
+}
+
+// RejectOffer — seller declines a pending offer.
+func RejectOffer(cur realm, offerID int) {
+	if !cur.Previous().IsUserCall() {
+		panic("RejectOffer is only allowed via a direct user call")
+	}
+	o := mustOffer(offerID)
+	l := mustListing(o.ListingID)
+	if cur.Previous().Address() != l.Seller {
+		panic("only the seller of this listing can reject offers")
+	}
+	if o.Status != offerPending {
+		panic("only a pending offer can be rejected")
+	}
+	o.Status = offerRejected
+	chain.Emit("OfferRejected", "offerID", strconv.Itoa(offerID))
+}
+
+// AcceptOffer — seller accepts a pending, unexpired offer: the listing
+// price becomes the offer amount and the listing is reserved for that
+// buyer for 3 days. Other pending offers are rejected. Funds still
+// move only when the reserved buyer calls Buy with exact send.
+func AcceptOffer(cur realm, offerID int) {
+	if !cur.Previous().IsUserCall() {
+		panic("AcceptOffer is only allowed via a direct user call")
+	}
+	o := mustOffer(offerID)
+	l := mustListing(o.ListingID)
+	if cur.Previous().Address() != l.Seller {
+		panic("only the seller of this listing can accept offers")
+	}
+	if l.Status != listingActive {
+		panic("only an active listing can accept an offer")
+	}
+	if o.Status != offerPending {
+		panic("only a pending offer can be accepted")
+	}
+	if time.Now().Unix() >= o.ExpiresUnix {
+		panic("offer has expired")
+	}
+	if reservationActive(l) {
+		panic("listing is already reserved for an accepted offer")
+	}
+	o.Status = offerAccepted
+	l.PriceUgnot = o.AmountUgnot
+	l.ReservedBuyer = o.Buyer
+	l.ReservedUntilUnix = time.Now().Unix() + reservationSeconds
+	l.AcceptedOfferID = o.ID
+	for _, id := range offerIDs {
+		other := offers[id]
+		if other.ListingID == l.ID && other.ID != o.ID && other.Status == offerPending {
+			other.Status = offerRejected
+		}
+	}
+	chain.Emit("OfferAccepted", "offerID", strconv.Itoa(offerID), "listingID", strconv.Itoa(l.ID), "buyer", o.Buyer.String(), "amountUgnot", strconv.FormatInt(o.AmountUgnot, 10))
+}
+
+// OffersForListing — all offers on one listing (copies, oldest first).
+func OffersForListing(listingID int) []*Offer {
+	out := []*Offer{}
+	for _, id := range offerIDs {
+		if offers[id].ListingID == listingID {
+			out = append(out, copyOffer(offers[id]))
+		}
+	}
+	return out
+}
+
+func GetOffer(id int) *Offer {
+	o, ok := offers[id]
+	if !ok || o == nil {
+		return nil
+	}
+	return copyOffer(o)
+}
+
 func RequestVerification(cur realm, listingID int, message string) int {
 	if !cur.Previous().IsUserCall() {
 		panic("RequestVerification is only allowed via a direct user call")
@@ -733,6 +905,12 @@ func UpdatePrice(cur realm, listingID int, newPriceUgnot int64) {
 	}
 	if newPriceUgnot > maxPriceUgnot {
 		panic("price exceeds the maximum limit")
+	}
+	if reservationActive(l) {
+		panic("listing is reserved for an accepted offer and cannot be repriced")
+	}
+	if newPriceUgnot == l.PriceUgnot {
+		panic("new price must differ from the current price")
 	}
 	l.PriceUgnot = newPriceUgnot
 	chain.Emit("ListingPriceUpdated", "listingID", strconv.Itoa(listingID), "priceUgnot", strconv.FormatInt(newPriceUgnot, 10))
@@ -828,6 +1006,9 @@ func MarkDelivered(cur realm, txID int, note string) {
 	if tx.DeliveredUnix != 0 {
 		panic("delivery already marked")
 	}
+	if time.Now().Unix() >= tx.DeadlineUnix {
+		panic("escrow deadline has passed; delivery can no longer be marked")
+	}
 	if strings.TrimSpace(note) == "" {
 		panic("delivery note must not be empty")
 	}
@@ -860,7 +1041,7 @@ func VerifyListing(cur realm, id int, note string) {
 		panic("verification note too long")
 	}
 	l.Verified = true
-	l.VerifyNote = note
+	l.VerifyNote = strings.TrimSpace(note)
 	for _, rid := range verifyReqIDs {
 		if verifyRequests[rid].ListingID == id {
 			verifyRequests[rid].Pending = false
@@ -885,6 +1066,9 @@ func Buy(cur realm, listingID int) int {
 	if buyer == l.Seller {
 		panic("seller cannot buy their own listing")
 	}
+	if reservationActive(l) && buyer != l.ReservedBuyer {
+		panic("listing is reserved for the buyer whose offer was accepted")
+	}
 	sent := unsafe.OriginSend()
 	if len(sent) != 1 || sent[0].Denom != "ugnot" || sent[0].Amount != l.PriceUgnot {
 		panic("send exactly " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot")
@@ -906,6 +1090,11 @@ func Buy(cur realm, listingID int) int {
 	for _, rid := range verifyReqIDs {
 		if verifyRequests[rid].ListingID == listingID {
 			verifyRequests[rid].Pending = false
+		}
+	}
+	for _, oid := range offerIDs {
+		if offers[oid].ListingID == listingID && offers[oid].Status == offerPending {
+			offers[oid].Status = offerRejected
 		}
 	}
 	soldCount++
@@ -980,7 +1169,15 @@ func CancelListing(cur realm, id int) {
 	if l.Status != listingActive {
 		panic("listing already sold or cancelled, cannot be cancelled")
 	}
+	if reservationActive(l) {
+		panic("listing is reserved for an accepted offer and cannot be cancelled")
+	}
 	l.Status = listingCancelled
+	for _, oid := range offerIDs {
+		if offers[oid].ListingID == id && offers[oid].Status == offerPending {
+			offers[oid].Status = offerRejected
+		}
+	}
 	for _, rid := range verifyReqIDs {
 		if verifyRequests[rid].ListingID == id {
 			verifyRequests[rid].Pending = false
@@ -999,6 +1196,7 @@ func WithdrawFees(cur realm) int64 {
 	}
 	feesCollected = 0
 	payOut(cur, admin, amount)
+	chain.Emit("FeesWithdrawn", "amountUgnot", strconv.FormatInt(amount, 10))
 	return amount
 }
 
@@ -1032,9 +1230,10 @@ func AddReview(cur realm, txID int, rating int, comment string) int {
 		TransactionID: txID,
 		Reviewer:      reviewer,
 		Rating:        rating,
-		Comment:       comment,
+		Comment:       strings.TrimSpace(comment),
 	}
 	reviewIDs = append(reviewIDs, id)
+	chain.Emit("ReviewAdded", "reviewID", strconv.Itoa(id), "transactionID", strconv.Itoa(txID), "rating", strconv.Itoa(rating))
 	return id
 }
 
@@ -1066,7 +1265,7 @@ func OpenDispute(cur realm, txID int, reason string) int {
 		ID:            id,
 		TransactionID: txID,
 		Reporter:      tx.Buyer,
-		Reason:        reason,
+		Reason:        strings.TrimSpace(reason),
 		Status:        disputeOpen,
 	}
 	disputeIDs = append(disputeIDs, id)
@@ -1094,7 +1293,8 @@ func RespondDispute(cur realm, disputeID int, response string) {
 	if d.SellerResponse != "" {
 		panic("dispute already answered by the seller")
 	}
-	d.SellerResponse = response
+	d.SellerResponse = strings.TrimSpace(response)
+	chain.Emit("DisputeResponded", "disputeID", strconv.Itoa(disputeID))
 }
 
 // ResolveDispute — admin putuskan dispute. refundBuyer=true: dana penuh
@@ -1247,6 +1447,14 @@ func Render(path string) string {
 		return renderFiltered("Active listings "+parts[0]+"-"+parts[1]+" ugnot", func(l *Listing) bool {
 			return l.Status == listingActive && l.PriceUgnot >= minP && l.PriceUgnot <= maxP
 		})
+	case path == "lifecycle":
+		return renderLifecycle()
+	case strings.HasPrefix(path, "offers/"):
+		id, err := strconv.Atoi(path[len("offers/"):])
+		if err != nil {
+			return "# Offers not found\n\nInvalid listing ID.\n"
+		}
+		return renderOffers(id)
 	case path == "verification-queue":
 		return renderVerificationQueue()
 	case path == "stats":
@@ -1268,7 +1476,7 @@ func Render(path string) string {
 	case strings.HasPrefix(path, "user/"):
 		return renderUser(path[len("user/"):])
 	default:
-		return "# RealmBazaar\n\nUnknown route: " + escCell(path) + "\n\nAvailable routes: home (empty), `page/<n>`, `active`, `verified`, `category/<name>`, `seller/<address>`, `price/<min>-<max>`, `verification-queue`, `listing/<id>`, `tx/<id>`, `user/<address>`, `stats`, `guide`.\n"
+		return "# RealmBazaar\n\nUnknown route: " + escCell(path) + "\n\nAvailable routes: home (empty), `page/<n>`, `active`, `verified`, `category/<name>`, `seller/<address>`, `price/<min>-<max>`, `verification-queue`, `offers/<listing-id>`, `lifecycle`, `listing/<id>`, `tx/<id>`, `user/<address>`, `stats`, `guide`.\n"
 	}
 }
 
@@ -1345,6 +1553,10 @@ func renderListing(id int) string {
 	} else {
 		out += "- Verification: Not verified — an admin has not checked this realm path yet. Do not rush to buy; open the realm path and read the code yourself first. This mark does not mean the listing is fake, only that it has not been checked yet.\n"
 	}
+	if reservationActive(l) {
+		out += "- Reserved for the accepted-offer buyer until unix " + strconv.FormatInt(l.ReservedUntilUnix, 10) + "; only that buyer can buy before then.\n"
+	}
+	out += "- Offers: " + strconv.Itoa(len(OffersForListing(l.ID))) + " (see `offers/" + strconv.Itoa(l.ID) + "`; bid with `MakeOffer`)\n"
 	out += "\n## Description\n\n" + escText(l.Description) + "\n"
 	out += "\n## How to buy\n\n"
 	out += "Call `Buy` with `-send` set to exactly " + strconv.FormatInt(l.PriceUgnot, 10) + "ugnot. The funds are held in escrow in this realm until you call `ConfirmReceipt` — or open a dispute with `OpenDispute` if the realm is not as described. The escrow deadline is 14 days after purchase: after that, with no confirmation and no dispute, the funds are released to the seller.\n"
@@ -1567,6 +1779,7 @@ func renderStats() string {
 	out += "- Total reviews: " + strconv.Itoa(len(reviewIDs)) + "\n"
 	out += "- Total disputes: " + strconv.Itoa(len(disputeIDs)) + "\n"
 	out += "- Pending verification requests: " + strconv.Itoa(len(PendingVerificationRequests())) + "\n"
+	out += "- Total offers: " + strconv.Itoa(len(offerIDs)) + "\n"
 	openSum, held, ok := AuditTotals()
 	out += "- Escrow audit: open transactions sum " + strconv.FormatInt(openSum, 10) + " ugnot, counter " + strconv.FormatInt(held, 10) + " ugnot, consistent: " + strconv.FormatBool(ok) + "\n"
 	if adminClaimed {
@@ -1575,6 +1788,37 @@ func renderStats() string {
 		out += "- Admin: not claimed yet\n"
 	}
 	return out
+}
+
+func renderOffers(listingID int) string {
+	l := GetListing(listingID)
+	if l == nil {
+		return "# Offers not found\n\nThere is no listing with ID " + strconv.Itoa(listingID) + ".\n"
+	}
+	out := "# Offers for listing " + strconv.Itoa(listingID) + " — " + escCell(l.Title) + "\n\n"
+	out += "Asking price: " + strconv.FormatInt(l.PriceUgnot, 10) + " ugnot. Bid with `MakeOffer`; if the seller accepts, the listing is reserved for that buyer for 3 days at the offer price, and funds move only when the buyer calls `Buy` with exact send.\n\n"
+	offs := OffersForListing(listingID)
+	if len(offs) == 0 {
+		return out + "No offers yet.\n"
+	}
+	out += "| ID | Buyer | Amount | Status | Expires (unix) | Message |\n| --- | --- | --- | --- | --- | --- |\n"
+	shown := 0
+	for i := len(offs) - 1; i >= 0 && shown < maxPageLimit; i-- {
+		o := offs[i]
+		out += "| " + strconv.Itoa(o.ID) + " | " + escCell(o.Buyer.String()) + " | " + strconv.FormatInt(o.AmountUgnot, 10) + " ugnot | " + o.Status + " | " + strconv.FormatInt(o.ExpiresUnix, 10) + " | " + escCell(o.Message) + " |\n"
+		shown++
+	}
+	return out
+}
+
+func renderLifecycle() string {
+	return "# RealmBazaar lifecycle and trust boundary\n\n" +
+		"1. Seller lists a finished realm (`CreateListing`) and may request admin verification (`RequestVerification`).\n" +
+		"2. Buyers may bid (`MakeOffer`); seller acceptance reserves the listing for that buyer for 3 days at the offer price. No funds move on an offer.\n" +
+		"3. Buyer pays exact price into escrow (`Buy`). Seller records off-chain handover (`MarkDelivered`); that note never releases funds.\n" +
+		"4. Buyer confirms (`ConfirmReceipt`) and seller receives price minus 2%, or buyer disputes before the 14-day deadline and admin refunds in full or releases. Silence past the deadline releases to the seller (`ClaimEscrowTimeout`).\n" +
+		"5. Both parties may review once after settlement; reputation is derived from on-chain history.\n\n" +
+		"Trust boundary, honestly: verification is admin-checked because a realm cannot HTTP-fetch; escrow holds payment only; realm handover is off-chain; the admin is one hardcoded address who can verify, settle disputes, and withdraw collected fees, but cannot redirect escrow to itself.\n"
 }
 
 // renderGuide — cara pakai + fee + peringatan verifikasi.

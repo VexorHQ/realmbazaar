@@ -46,6 +46,7 @@ func resetState() {
 	nextReviewID = 0
 	nextDisputeID = 0
 	nextVerifyReqID = 0
+	nextOfferID = 0
 	feesCollected = 0
 	totalFees = 0
 	totalVolume = 0
@@ -1363,4 +1364,70 @@ func TestDeliveryRevokePriceFilter(cur realm, t *testing.T) {
 	if GetTransaction(txID).Status != txEscrow {
 		t.Fatalf("delivery must not release escrow")
 	}
+}
+
+func TestOffersReservationLifecycle(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	expectAbort(t, "own listing", func() { MakeOffer(cross(cur), id, 8000, "mine") })
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	offerID := MakeOffer(cross(cur), id, 8000, "  fair price  ")
+	expectAbort(t, "pending offer", func() { MakeOffer(cross(cur), id, 8100, "again") })
+	testing.SetRealm(testing.NewUserRealm(otherAddr))
+	otherOffer := MakeOffer(cross(cur), id, 8200, "higher")
+	expectAbort(t, "only the seller", func() { AcceptOffer(cross(cur), offerID) })
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	AcceptOffer(cross(cur), offerID)
+	l := GetListing(id)
+	if l.PriceUgnot != 8000 || l.ReservedBuyer != buyerAddr || GetOffer(otherOffer).Status != offerRejected {
+		t.Fatalf("accept/reserve wrong: %+v other=%s", l, GetOffer(otherOffer).Status)
+	}
+	expectAbort(t, "reserved", func() { UpdatePrice(cross(cur), id, 9000) })
+	expectAbort(t, "reserved", func() { CancelListing(cross(cur), id) })
+	testing.SetRealm(testing.NewUserRealm(otherAddr))
+	expectAbort(t, "reserved for the buyer", func() { buyListing(id, 8000, cur) })
+	if !strings.Contains(Render("offers/"+itoaTest(id)), "fair price") || !strings.Contains(Render("lifecycle"), "Trust boundary") {
+		t.Fatalf("offers/lifecycle render failed")
+	}
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	txID := buyListing(id, 8000, cur)
+	if GetTransaction(txID).AmountUgnot != 8000 || GetTransaction(txID).FeeUgnot != 160 {
+		t.Fatalf("escrow must snapshot accepted offer price")
+	}
+	// Terminal invariants: repeated settle/review paths reject.
+	ConfirmReceipt(cross(cur), txID)
+	expectAbort(t, "not in escrow", func() { ConfirmReceipt(cross(cur), txID) })
+	expectAbort(t, "not in escrow", func() { ClaimEscrowTimeout(cross(cur), txID) })
+	expectAbort(t, "only be opened while", func() { OpenDispute(cross(cur), txID, "late") })
+	AddReview(cross(cur), txID, 5, "great")
+	expectAbort(t, "one review", func() { AddReview(cross(cur), txID, 5, "again") })
+	if _, _, ok := AuditTotals(); !ok {
+		t.Fatalf("audit totals inconsistent after offer sale")
+	}
+}
+
+func TestOfferExpiryWithdrawRejectAndLateDelivery(cur realm, t *testing.T) {
+	resetState()
+	fundRealm(1000000)
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	id := makeListing(10000, cur)
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	offerID := MakeOffer(cross(cur), id, 7000, "bid")
+	offers[offerID].ExpiresUnix = time.Now().Unix()
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	expectAbort(t, "expired", func() { AcceptOffer(cross(cur), offerID) })
+	RejectOffer(cross(cur), offerID)
+	expectAbort(t, "only a pending", func() { RejectOffer(cross(cur), offerID) })
+	testing.SetRealm(testing.NewUserRealm(buyerAddr))
+	offer2 := MakeOffer(cross(cur), id, 7500, "bid2")
+	WithdrawOffer(cross(cur), offer2)
+	if GetOffer(offer2).Status != offerWithdrawn {
+		t.Fatalf("withdraw failed")
+	}
+	txID := buyListing(id, 10000, cur)
+	transactions[txID].DeadlineUnix = time.Now().Unix()
+	testing.SetRealm(testing.NewUserRealm(sellerAddr))
+	expectAbort(t, "deadline has passed", func() { MarkDelivered(cross(cur), txID, "late") })
 }
